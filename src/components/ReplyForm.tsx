@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
 const REPLIES_PER_PAGE = 50;
@@ -9,10 +9,13 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
   const router = useRouter();
   const [username, setUsername] = useState('');
   const [body, setBody] = useState('');
+  const [hp, setHp] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const startedAt = useRef(0);
 
   useEffect(() => {
+    startedAt.current = Date.now();
     const saved = localStorage.getItem('luntan:username');
     if (saved) setUsername(saved);
   }, []);
@@ -26,7 +29,12 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
       const res = await fetch(`/api/topics/${topicId}/replies`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ authorName: username, body }),
+        body: JSON.stringify({
+          authorName: username,
+          body,
+          hp,
+          elapsedMs: Date.now() - startedAt.current,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -73,6 +81,10 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
           placeholder="写回复……（最多 5000 字）"
           required
         />
+      </div>
+      <div className="hp-field" aria-hidden="true">
+        <label htmlFor="rf-hp">网站</label>
+        <input id="rf-hp" type="text" name="website" value={hp} onChange={(e) => setHp(e.target.value)} tabIndex={-1} autoComplete="off" />
       </div>
       {error && <p className="form-error">{error}</p>}
       <div className="form-actions">

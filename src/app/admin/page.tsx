@@ -22,6 +22,15 @@ type AdminTopic = {
   category_name: string;
 };
 
+type AuditRow = {
+  id: string;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  ip: string | null;
+  created_at: Date;
+};
+
 export default async function AdminPage() {
   const cookieStore = await cookies();
   if (!isAdminCookie(cookieStore.get(ADMIN_COOKIE)?.value)) {
@@ -33,13 +42,22 @@ export default async function AdminPage() {
     );
   }
 
-  const res = await getPool().query<AdminTopic>(
-    `SELECT t.id, t.title, t.author_name, t.is_pinned, t.is_locked, t.is_deleted,
-            t.created_at, t.reply_count, t.view_count, c.name AS category_name
-     FROM topics t JOIN categories c ON c.id = t.category_id
-     ORDER BY t.created_at DESC
-     LIMIT 200`
-  );
+  const pool = getPool();
+  const [res, auditRes] = await Promise.all([
+    pool.query<AdminTopic>(
+      `SELECT t.id, t.title, t.author_name, t.is_pinned, t.is_locked, t.is_deleted,
+              t.created_at, t.reply_count, t.view_count, c.name AS category_name
+       FROM topics t JOIN categories c ON c.id = t.category_id
+       ORDER BY t.created_at DESC
+       LIMIT 200`
+    ),
+    pool.query<AuditRow>(
+      `SELECT id, action, target_type, target_id, ip, created_at
+       FROM admin_audit
+       ORDER BY id DESC
+       LIMIT 50`
+    ),
+  ]);
 
   return (
     <>
@@ -79,6 +97,29 @@ export default async function AdminPage() {
           </div>
         ))}
       </div>
+
+      <h2 className="section-title" style={{ marginTop: 28 }}>
+        最近管理操作
+      </h2>
+      {auditRes.rows.length === 0 ? (
+        <div className="empty" style={{ marginTop: 12 }}>
+          暂无记录。
+        </div>
+      ) : (
+        <ul className="audit-list">
+          {auditRes.rows.map((a) => (
+            <li key={a.id}>
+              <span>{formatTime(a.created_at)}</span>
+              <span className="badge">{a.action}</span>
+              <span>
+                {a.target_type}
+                {a.target_id ? ` #${a.target_id}` : ''}
+              </span>
+              <span>IP {a.ip ?? '-'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

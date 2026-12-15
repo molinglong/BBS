@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
 type Category = { id: number; name: string };
@@ -11,10 +11,13 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
   const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [hp, setHp] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const startedAt = useRef(0);
 
   useEffect(() => {
+    startedAt.current = Date.now();
     const saved = localStorage.getItem('luntan:username');
     if (saved) setUsername(saved);
   }, []);
@@ -28,7 +31,14 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
       const res = await fetch('/api/topics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ categoryId, authorName: username, title, body }),
+        body: JSON.stringify({
+          categoryId,
+          authorName: username,
+          title,
+          body,
+          hp,
+          elapsedMs: Date.now() - startedAt.current,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -98,6 +108,10 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
           placeholder="写点什么……（最多 10000 字）"
           required
         />
+      </div>
+      <div className="hp-field" aria-hidden="true">
+        <label htmlFor="nt-hp">网站</label>
+        <input id="nt-hp" type="text" name="website" value={hp} onChange={(e) => setHp(e.target.value)} tabIndex={-1} autoComplete="off" />
       </div>
       {error && <p className="form-error">{error}</p>}
       <div className="form-actions">

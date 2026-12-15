@@ -74,3 +74,19 @@ backups/ logs/       运行时产物（不入库）
 - 生产冒烟（在 VPS 上跑，读 `/opt/luntan/.env`）：`scp scripts/prod-smoke.mjs root@115.89.98.81:/tmp/` → `SMOKE_BASE=https://lt.xn--dlqp70j.top node /tmp/prod-smoke.mjs`（会建少量测试数据并软删；如需彻底清空用 `docker exec luntan-db psql -U luntan -d luntan -c "TRUNCATE replies, topics RESTART IDENTITY CASCADE"`）
 - nginx 关键点：`X-Forwarded-For` 用 `$remote_addr` 覆写（不 append），防止客户端伪造 IP 绕过限流
 - 安全边界：真实 IP 限流 + Origin 校验；无账号体系、无发帖口令（任何能访问站点的人都能发帖），昵称可冒用
+
+## 安全加固（P0+P2）
+
+- **限流（PostgreSQL 持久化，表 `rate_limits`，重启不清零）**：
+  - 发帖：5 次/分钟 + 20 次/小时/每 IP；同 IP 两次发帖冷却：首次 30 秒、后续 15 秒
+  - 回复：15 次/分钟 + 100 次/小时/每 IP
+  - 编辑：120 次/10 分钟；管理登录：连续失败 5 次锁 10 分钟（`adminfail:<ip>`）
+- **nginx 层**（`deploy/nginx-lt.conf`）：每 IP `10r/s`（burst 30 nodelay）+ 并发连接 30，超限返回 429；`X-Forwarded-For` 用 `$remote_addr` 覆写防伪造
+- **表单防脚本**：隐藏蜜罐字段 `hp`（机器人会填）+ 提交最短停留 800ms（`elapsedMs`），服务端校验不通过返回 400
+- **保留昵称**：禁止 `admin*`、`root`、`moderator`、`管理员/版主/超管/站长/官方` 等，另剔除零宽字符防伪冒
+- **响应头**：`Content-Security-Policy`（`script-src 'self' 'unsafe-inline'` 为 Next 内联脚本所需，仍挡外部脚本/图片/表单/嵌入）、`Strict-Transport-Security`、`Permissions-Policy`、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`
+- **管理员会话**：cookie `HttpOnly` + `SameSite=Lax` + 生产 HTTPS 下 `Secure`；有效期 12 小时（原 7 天）
+- **管理审计**：`admin_audit` 表记录登录与所有删除/锁定/置顶/恢复操作（操作、对象、IP、时间），`/admin` 页底部“最近管理操作”展示最近 50 条
+- **Docker 加固**：app 容器 `no-new-privileges`、`cap_drop: ALL`、`init: true`、非 root 用户 `app`；`node:24-alpine` 与 `postgres:18-alpine` 用 digest 钉死
+- **异地备份**：本机计划任务 `luntan-offsite-backup`（每日 12:30）运行 `pull-offsite-backup.bat` → `scripts/pull-offsite-backup.mjs` 从 VPS 拉最新 `.sql.gz` 到本机 `backups-offsite/`，保留 7 份，日志 `logs/pull-offsite.log`。删除任务：`schtasks /Delete /TN "luntan-offsite-backup" /F`
+- **迁移**：`migrations/002_security.sql`（`rate_limits`、`admin_audit`）

@@ -2,7 +2,8 @@ import { NextRequest } from 'next/server';
 import type { PoolClient } from 'pg';
 import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
-import { rateLimit } from '@/lib/rateLimit';
+import { dbRateLimit } from '@/lib/dbLimit';
+import { logAdminAudit } from '@/lib/audit';
 import {
   ADMIN_COOKIE,
   EDIT_WINDOW_MS,
@@ -65,6 +66,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const data = await readJson(req);
   if (!data) return fail(400, '请求格式错误');
 
+  const ip = clientIp(req);
   const action = typeof data.action === 'string' ? data.action : null;
   const isAdmin = isAdminCookie(req.cookies.get(ADMIN_COOKIE)?.value);
 
@@ -73,6 +75,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     try {
       const deleted = await softDeleteReply(client, replyId);
       if (!deleted) return fail(404, '回复不存在');
+      await logAdminAudit('delete', 'reply', replyId, ip);
       return ok();
     } catch (e) {
       console.error('[api/replies PATCH admin]', e);
@@ -82,14 +85,14 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     }
   }
 
-  const rl = rateLimit(`editreply:${clientIp(req)}`, 120, 10 * 60_000);
-  if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
-
   const editToken = typeof data.editToken === 'string' ? data.editToken : '';
   if (!editToken) return fail(403, '没有权限');
 
   const pool = getPool();
   try {
+    const rl = await dbRateLimit(`editreply:${ip}`, 120, 10 * 60_000);
+    if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
+
     const r = await pool.query<ReplyAuthRow>(
       'SELECT id, topic_id, edit_token_hash, created_at, is_deleted FROM replies WHERE id = $1',
       [replyId]

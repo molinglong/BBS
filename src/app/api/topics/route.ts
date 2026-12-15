@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
 import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
-import { rateLimit } from '@/lib/rateLimit';
 import { generateEditToken, hashToken } from '@/lib/auth';
-import { validateId, validateUsername, validateTitle, validateBody } from '@/lib/validate';
+import { dbRateLimit, peekCooldown, setCooldown } from '@/lib/dbLimit';
+import { validateId, validateUsername, validateTitle, validateBody, checkBotSignals } from '@/lib/validate';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,11 +11,24 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return fail(403, '请求来源不合法');
 
-  const rl = rateLimit(`topic:${clientIp(req)}`, 30, 10 * 60_000);
-  if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
+  const ip = clientIp(req);
+  try {
+    const rlMin = await dbRateLimit(`topic:min:${ip}`, 5, 60_000);
+    if (!rlMin.ok) return fail(429, `发帖太频繁，请 ${rlMin.retryAfterSec} 秒后再试`);
+    const rlHr = await dbRateLimit(`topic:hr:${ip}`, 20, 60 * 60_000);
+    if (!rlHr.ok) return fail(429, `发帖太频繁，请 ${rlHr.retryAfterSec} 秒后再试`);
+    const cd = await peekCooldown(`cd:topic:${ip}`);
+    if (!cd.ok) return fail(429, `发帖太快，请 ${cd.retryAfterSec} 秒后再试`);
+  } catch (e) {
+    console.error('[api/topics POST rate]', e);
+    return fail(500, '服务器出错了，请稍后再试');
+  }
 
   const data = await readJson(req);
   if (!data) return fail(400, '请求格式错误');
+
+  const bot = checkBotSignals(data);
+  if (bot) return fail(400, bot);
 
   const categoryId = validateId(data.categoryId);
   if (!categoryId) return fail(400, '请选择板块');
@@ -38,6 +51,8 @@ export async function POST(req: NextRequest) {
        RETURNING id`,
       [categoryId, title.value, body.value, username.value, hashToken(editToken)]
     );
+    const seen = await dbRateLimit(`seen:topic:${ip}`, 1, 7 * 24 * 60 * 60_000);
+    await setCooldown(`cd:topic:${ip}`, seen.count === 1 ? 30_000 : 15_000);
     return ok({ id: Number(r.rows[0].id), editToken }, 201);
   } catch (e) {
     console.error('[api/topics POST]', e);

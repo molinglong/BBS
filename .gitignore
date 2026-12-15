@@ -4,5 +4,6 @@ out/
 .env.local
 logs/
 backups/
+backups-offsite/
 *.log
 next-env.d.ts

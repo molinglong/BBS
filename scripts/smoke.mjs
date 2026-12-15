@@ -23,6 +23,10 @@ function check(name, cond, extra = '') {
 }
 
 async function api(p, { method = 'GET', body, cookie, headers = {} } = {}) {
+  const payload =
+    body !== undefined && typeof body === 'object' && !Array.isArray(body)
+      ? { hp: '', elapsedMs: 1500, ...body }
+      : body;
   const res = await fetch(BASE + p, {
     method,
     headers: {
@@ -30,7 +34,7 @@ async function api(p, { method = 'GET', body, cookie, headers = {} } = {}) {
       ...(cookie ? { Cookie: cookie } : {}),
       ...headers,
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body !== undefined ? JSON.stringify(payload) : undefined,
     redirect: 'manual',
   });
   const ct = res.headers.get('content-type') || '';
@@ -47,6 +51,7 @@ const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 
 try {
+  await db.query('DELETE FROM rate_limits');
   const cat = (await db.query("SELECT id FROM categories WHERE slug = 'general'")).rows[0];
 
   // 1. health & pages
@@ -57,7 +62,7 @@ try {
   check('new page 200', (await page('/new')).status === 200);
   check('admin page 200 login form', (await page('/admin')).text.includes('管理口令'));
 
-  // 2. cross-origin
+  // 2. cross-origin & bot signals
   r = await api('/api/topics', {
     method: 'POST',
     body: { categoryId: cat.id, authorName: '甲', title: '正常标题', body: 'x' },
@@ -65,15 +70,36 @@ try {
   });
   check('cross-origin rejected 403', r.status === 403 && r.data?.error === '请求来源不合法', JSON.stringify(r.data));
 
-  // 3. validation
-  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '甲', title: 'a', body: 'x' } });
-  check('short title rejected 400', r.status === 400 && r.data?.ok === false, JSON.stringify(r.data));
-  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '', title: '正常标题', body: 'x' } });
-  check('empty username rejected 400', r.status === 400);
-  r = await api('/api/topics', { method: 'POST', body: { categoryId: 999999, authorName: '甲', title: '正常标题', body: 'x' } });
-  check('bad category rejected 400', r.status === 400);
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: '甲', title: '正常标题', body: 'x', hp: 'http://spam.example' },
+    headers: { 'x-forwarded-for': '198.51.100.11' },
+  });
+  check('honeypot rejected 400', r.status === 400, JSON.stringify(r.data));
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: '甲', title: '正常标题', body: 'x', elapsedMs: 100 },
+    headers: { 'x-forwarded-for': '198.51.100.12' },
+  });
+  check('too-fast submit rejected 400', r.status === 400, JSON.stringify(r.data));
 
-  // 4. create topic (no passcode)
+  // 3. validation (distinct IPs so they do not consume default bucket)
+  const bad = async (label, over, ip) => {
+    const res = await api('/api/topics', {
+      method: 'POST',
+      body: { categoryId: cat.id, authorName: '甲', title: '正常标题', body: 'x', ...over },
+      headers: { 'x-forwarded-for': ip },
+    });
+    check(label, res.status === 400, JSON.stringify(res.data));
+  };
+  await bad('short title rejected 400', { title: 'a' }, '198.51.100.1');
+  await bad('empty username rejected 400', { authorName: '' }, '198.51.100.2');
+  await bad('bad category rejected 400', { categoryId: 999999 }, '198.51.100.3');
+  await bad('reserved username 管理员 rejected', { authorName: '管理员' }, '198.51.100.4');
+  await bad('reserved username admin rejected', { authorName: 'admin' }, '198.51.100.5');
+  await bad('reserved username 版主小王 rejected', { authorName: '版主小王' }, '198.51.100.6');
+
+  // 4. create topic
   r = await api('/api/topics', {
     method: 'POST',
     body: { categoryId: cat.id, authorName: '测试员甲', title: '冒烟测试帖A', body: '第一行\n第二行 <b>粗体不解析</b>' },
@@ -82,10 +108,17 @@ try {
   const topicA = r.data.id;
   const tokenA = r.data.editToken;
 
+  // 4b. cooldown right after creating
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: '测试员甲', title: '冷却测试帖', body: 'x' },
+  });
+  check('cooldown blocks immediate second post 429', r.status === 429 && String(r.data?.error).includes('太快'), JSON.stringify(r.data));
+  await db.query("DELETE FROM rate_limits WHERE key LIKE 'cd:topic:%'");
+
   let p = await page(`/t/${topicA}`);
   check('topic page 200 renders', p.status === 200 && p.text.includes('冒烟测试帖A') && p.text.includes('测试员甲'));
   check('html escaped in body', p.text.includes('&lt;b&gt;粗体不解析&lt;/b&gt;') && !p.text.includes('<b>粗体不解析</b>'));
-  check('new page has no passcode field', !(await page('/new')).text.includes('发帖口令'));
 
   // 5. reply
   r = await api(`/api/topics/${topicA}/replies`, {
@@ -110,17 +143,27 @@ try {
   p = await page(`/t/${topicA}`);
   check('edited reply rendered', p.text.includes('这是编辑后的回复'));
 
-  // 7. xss
+  // 7. xss topic (cooldown cleared above)
   r = await api('/api/topics', {
     method: 'POST',
     body: { categoryId: cat.id, authorName: 'xss', title: 'xss <img src=x onerror=alert(1)>', body: '<script>alert(1)</script>' },
   });
+  check('create topicB 201', r.status === 201, JSON.stringify(r.data));
   const topicB = r.data.id;
   const tokenB = r.data.editToken;
+  await db.query("DELETE FROM rate_limits WHERE key LIKE 'cd:topic:%'");
   p = await page(`/t/${topicB}`);
   check('xss escaped', p.text.includes('&lt;script&gt;alert(1)&lt;/script&gt;') && !p.text.includes('<img src=x onerror=alert(1)>'));
 
-  // 8. admin login
+  // 8. admin failure backoff (distinct IP)
+  for (let i = 0; i < 5; i++) {
+    r = await api('/api/admin/login', { method: 'POST', body: { password: 'wrong-' + i }, headers: { 'x-forwarded-for': '198.51.100.99' } });
+  }
+  check('5 wrong admin logins return 401', r.status === 401);
+  r = await api('/api/admin/login', { method: 'POST', body: { password: 'wrong-6' }, headers: { 'x-forwarded-for': '198.51.100.99' } });
+  check('6th attempt locked 429', r.status === 429, JSON.stringify(r.data));
+
+  // 8b. admin login
   r = await api('/api/admin/login', { method: 'POST', body: { password: 'definitely-wrong' } });
   check('admin wrong password 401', r.status === 401);
   r = await api('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD } });
@@ -128,6 +171,7 @@ try {
   const adminCookie = r.res.headers.getSetCookie()[0].split(';')[0];
   const adminPage = await page('/admin', adminCookie);
   check('admin page lists topics', adminPage.status === 200 && adminPage.text.includes('冒烟测试帖A'));
+  check('admin page shows audit section', adminPage.text.includes('最近管理操作'));
 
   // 9. admin actions
   r = await api(`/api/topics/${topicA}`, { method: 'PATCH', body: { action: 'lock' }, cookie: adminCookie });
@@ -138,6 +182,8 @@ try {
   check('admin unlock 200', r.status === 200);
   r = await api(`/api/topics/${topicA}`, { method: 'PATCH', body: { action: 'pin' }, cookie: adminCookie });
   check('admin pin 200', r.status === 200);
+  const auditAfter = await page('/admin', adminCookie);
+  check('admin action written to audit log', auditAfter.text.includes('最近管理操作') && auditAfter.text.includes('pin') && auditAfter.text.includes('topic'));
   h = await page('/');
   check('pinned topic first on home', h.text.indexOf('冒烟测试帖A（已编辑）') > -1 && h.text.indexOf('冒烟测试帖A（已编辑）') < h.text.indexOf('xss'));
   r = await api(`/api/topics/${topicA}`, { method: 'PATCH', body: { action: 'pin' } });
@@ -199,7 +245,7 @@ try {
 
   // 15. rate limit (validation still consumed)
   let got429 = false;
-  for (let i = 0; i < 31; i++) {
+  for (let i = 0; i < 8; i++) {
     r = await api('/api/topics', {
       method: 'POST',
       body: { categoryId: cat.id, authorName: 'rl', title: 'a', body: 'b' },

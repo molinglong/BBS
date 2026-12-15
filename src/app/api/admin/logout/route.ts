@@ -7,10 +7,12 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return fail(403, '请求来源不合法');
+  const secure = (req.headers.get('x-forwarded-proto') ?? '').split(',')[0].trim() === 'https';
   const res = NextResponse.json({ ok: true });
   res.cookies.set(ADMIN_COOKIE, '', {
     httpOnly: true,
     sameSite: 'lax',
+    secure,
     path: '/',
     maxAge: 0,
   });

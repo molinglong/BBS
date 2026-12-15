@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
 import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
-import { rateLimit } from '@/lib/rateLimit';
 import { generateEditToken, hashToken } from '@/lib/auth';
-import { validateId, validateUsername, validateBody } from '@/lib/validate';
+import { dbRateLimit } from '@/lib/dbLimit';
+import { validateId, validateUsername, validateBody, checkBotSignals } from '@/lib/validate';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,11 +15,22 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const topicId = validateId(idRaw);
   if (!topicId) return fail(404, '帖子不存在');
 
-  const rl = rateLimit(`reply:${clientIp(req)}`, 120, 10 * 60_000);
-  if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
+  const ip = clientIp(req);
+  try {
+    const rlMin = await dbRateLimit(`reply:min:${ip}`, 15, 60_000);
+    if (!rlMin.ok) return fail(429, `回复太频繁，请 ${rlMin.retryAfterSec} 秒后再试`);
+    const rlHr = await dbRateLimit(`reply:hr:${ip}`, 100, 60 * 60_000);
+    if (!rlHr.ok) return fail(429, `回复太频繁，请 ${rlHr.retryAfterSec} 秒后再试`);
+  } catch (e) {
+    console.error('[api/topics replies POST rate]', e);
+    return fail(500, '服务器出错了，请稍后再试');
+  }
 
   const data = await readJson(req);
   if (!data) return fail(400, '请求格式错误');
+
+  const bot = checkBotSignals(data);
+  if (bot) return fail(400, bot);
 
   const username = validateUsername(data.authorName);
   if (!username.ok) return fail(400, username.error);

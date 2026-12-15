@@ -20,6 +20,10 @@ function check(name, cond, extra = '') {
 }
 
 async function api(p, { method = 'GET', body, cookie, headers = {} } = {}) {
+  const payload =
+    body !== undefined && typeof body === 'object' && !Array.isArray(body)
+      ? { hp: '', elapsedMs: 1500, ...body }
+      : body;
   const res = await fetch(BASE + p, {
     method,
     headers: {
@@ -27,7 +31,7 @@ async function api(p, { method = 'GET', body, cookie, headers = {} } = {}) {
       ...(cookie ? { Cookie: cookie } : {}),
       ...headers,
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body !== undefined ? JSON.stringify(payload) : undefined,
     redirect: 'manual',
   });
   const ct = res.headers.get('content-type') || '';
@@ -46,10 +50,23 @@ function cookieFrom(res, name) {
   const single = res.headers.get('set-cookie') || '';
   return single.includes(name + '=') ? single.split(';')[0] : '';
 }
+function rawCookieFrom(res, name) {
+  if (typeof res.headers.getSetCookie === 'function') {
+    return res.headers.getSetCookie().find((x) => x.startsWith(name + '=')) || '';
+  }
+  return res.headers.get('set-cookie') || '';
+}
 
 const r1 = await api('/api/health');
 check('health 200 db up', r1.status === 200 && r1.data?.db === 'up');
-check('home 200', (await page('/')).status === 200);
+
+const home = await fetch(BASE + '/');
+check('home 200', home.status === 200);
+const hdr = (k) => home.headers.get(k.toLowerCase()) || '';
+check('CSP header present', hdr('content-security-policy').includes("default-src 'self'"));
+check('HSTS header present', hdr('strict-transport-security').includes('max-age='));
+check('Permissions-Policy present', hdr('permissions-policy').includes('camera=()'));
+check('X-Frame-Options DENY', hdr('x-frame-options') === 'DENY');
 
 let r = await api('/api/topics', {
   method: 'POST',
@@ -57,6 +74,13 @@ let r = await api('/api/topics', {
   headers: { Origin: 'https://evil.example' },
 });
 check('cross-origin 403', r.status === 403);
+
+r = await api('/api/topics', {
+  method: 'POST',
+  body: { categoryId: 1, authorName: 't', title: '标题测试', body: 'x', hp: 'spam' },
+  headers: { 'x-forwarded-for': '198.51.100.201' },
+});
+check('honeypot 400', r.status === 400);
 
 r = await api('/api/topics', {
   method: 'POST',
@@ -83,6 +107,9 @@ check('admin wrong pw 401', r.status === 401);
 r = await api('/api/admin/login', { method: 'POST', body: { password: env.ADMIN_PASSWORD } });
 const adminCookie = cookieFrom(r.res, 'luntan_admin');
 check('admin login 200', r.status === 200 && !!adminCookie);
+if (BASE.startsWith('https://')) {
+  check('admin cookie has Secure flag', /;\s*Secure/i.test(rawCookieFrom(r.res, 'luntan_admin')), rawCookieFrom(r.res, 'luntan_admin'));
+}
 check('admin page lists topic', (await page('/admin', adminCookie)).text.includes('生产冒烟测试帖'));
 
 r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { action: 'lock' }, cookie: adminCookie });
