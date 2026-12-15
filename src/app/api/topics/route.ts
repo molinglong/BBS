@@ -4,6 +4,10 @@ import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { generateEditToken, hashToken } from '@/lib/auth';
 import { dbRateLimit, peekCooldown, setCooldown } from '@/lib/dbLimit';
 import { hasSensitiveText } from '@/lib/lexicon';
+import { isIpBanned } from '@/lib/bans';
+import { isReadOnly } from '@/lib/settings';
+import { verifyPow } from '@/lib/pow';
+import { notify } from '@/lib/notify';
 import { validateId, validateUsername, validateTitle, validateBody, checkBotSignals } from '@/lib/validate';
 
 export const runtime = 'nodejs';
@@ -14,6 +18,8 @@ export async function POST(req: NextRequest) {
 
   const ip = clientIp(req);
   try {
+    if (await isIpBanned(ip)) return fail(403, '你已被禁止发言');
+    if (await isReadOnly()) return fail(403, '站点维护中，暂时关闭发帖');
     const rlMin = await dbRateLimit(`topic:min:${ip}`, 5, 60_000);
     if (!rlMin.ok) return fail(429, `发帖太频繁，请 ${rlMin.retryAfterSec} 秒后再试`);
     const rlHr = await dbRateLimit(`topic:hr:${ip}`, 20, 60 * 60_000);
@@ -30,6 +36,13 @@ export async function POST(req: NextRequest) {
 
   const bot = checkBotSignals(data);
   if (bot) return fail(400, bot);
+
+  try {
+    if (!(await verifyPow(data.pow))) return fail(400, '人机验证失败，请刷新页面后重试');
+  } catch (e) {
+    console.error('[api/topics POST pow]', e);
+    return fail(500, '服务器出错了，请稍后再试');
+  }
 
   const categoryId = validateId(data.categoryId);
   if (!categoryId) return fail(400, '请选择板块');
@@ -50,14 +63,18 @@ export async function POST(req: NextRequest) {
 
     const editToken = generateEditToken();
     const r = await pool.query<{ id: string }>(
-      `INSERT INTO topics (category_id, title, body, author_name, edit_token_hash, is_pending)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO topics (category_id, title, body, author_name, edit_token_hash, is_pending, author_ip)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING id`,
-      [categoryId, title.value, body.value, username.value, hashToken(editToken), pending]
+      [categoryId, title.value, body.value, username.value, hashToken(editToken), pending, ip]
     );
+    const newId = Number(r.rows[0].id);
+    if (pending) {
+      void notify(`[luntan] 新帖待审核 #${newId}：《${title.value}》（作者 ${username.value}）`);
+    }
     const seen = await dbRateLimit(`seen:topic:${ip}`, 1, 7 * 24 * 60 * 60_000);
     await setCooldown(`cd:topic:${ip}`, seen.count === 1 ? 30_000 : 15_000);
-    return ok({ id: Number(r.rows[0].id), editToken, pending }, 201);
+    return ok({ id: newId, editToken, pending }, 201);
   } catch (e) {
     console.error('[api/topics POST]', e);
     return fail(500, '服务器出错了，请稍后再试');

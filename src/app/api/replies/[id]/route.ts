@@ -5,10 +5,13 @@ import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { dbRateLimit } from '@/lib/dbLimit';
 import { logAdminAudit } from '@/lib/audit';
 import { hasSensitiveText } from '@/lib/lexicon';
+import { isAdminSession } from '@/lib/adminSession';
+import { isIpBanned } from '@/lib/bans';
+import { isReadOnly } from '@/lib/settings';
+import { notify } from '@/lib/notify';
 import {
   ADMIN_COOKIE,
   EDIT_WINDOW_MS,
-  isAdminCookie,
   tokensMatch,
 } from '@/lib/auth';
 import { validateId, validateBody } from '@/lib/validate';
@@ -36,19 +39,20 @@ async function softDeleteReply(client: PoolClient, replyId: number): Promise<boo
       return false;
     }
     const topicId = r.rows[0].topic_id;
-    await client.query('UPDATE replies SET is_deleted = true WHERE id = $1', [replyId]);
-    if (!r.rows[0].is_pending) {
-      await client.query(
-        `UPDATE topics t SET
-           reply_count = GREATEST(t.reply_count - 1, 0),
-           last_reply_at = COALESCE(
-             (SELECT MAX(r2.created_at) FROM replies r2 WHERE r2.topic_id = t.id AND NOT r2.is_deleted AND NOT r2.is_pending),
-             t.created_at
-           )
-         WHERE t.id = $1`,
-        [topicId]
-      );
-    }
+    await client.query('UPDATE replies SET is_deleted = true WHERE id = $1 OR parent_id = $1', [replyId]);
+    await client.query(
+      `UPDATE topics t SET
+         reply_count = (
+           SELECT count(*)::int FROM replies r2
+           WHERE r2.topic_id = t.id AND NOT r2.is_deleted AND NOT r2.is_pending
+         ),
+         last_reply_at = COALESCE(
+           (SELECT MAX(r2.created_at) FROM replies r2 WHERE r2.topic_id = t.id AND NOT r2.is_deleted AND NOT r2.is_pending),
+           t.created_at
+         )
+       WHERE t.id = $1`,
+      [topicId]
+    );
     await client.query('COMMIT');
     return true;
   } catch (e) {
@@ -103,7 +107,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
   const ip = clientIp(req);
   const action = typeof data.action === 'string' ? data.action : null;
-  const isAdmin = isAdminCookie(req.cookies.get(ADMIN_COOKIE)?.value);
+  const isAdmin = await isAdminSession(req.cookies.get(ADMIN_COOKIE)?.value);
 
   if (isAdmin && (action === 'delete' || action === 'approve')) {
     const client = await getPool().connect();
@@ -131,6 +135,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
   const pool = getPool();
   try {
+    if (await isIpBanned(ip)) return fail(403, '你已被禁止发言');
+    if (await isReadOnly()) return fail(403, '站点维护中，暂时关闭编辑');
     const rl = await dbRateLimit(`editreply:${ip}`, 120, 10 * 60_000);
     if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
 
@@ -156,6 +162,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       'UPDATE replies SET body = $2, is_pending = $3, updated_at = now() WHERE id = $1 AND is_deleted = false',
       [replyId, body.value, pending]
     );
+    if (pending) void notify(`[luntan] 回复编辑后待审核 #${replyId}`);
     return ok({ pending });
   } catch (e) {
     console.error('[api/replies PATCH]', e);

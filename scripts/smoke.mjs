@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
@@ -10,6 +11,19 @@ for (const line of fs.readFileSync(path.join(root, '.env.local'), 'utf8').split(
 }
 
 const BASE = process.env.SMOKE_BASE || 'http://127.0.0.1:3457';
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+async function solvePow() {
+  const res = await fetch(BASE + '/api/challenge');
+  const data = await res.json().catch(() => ({}));
+  if (!data?.ok || !data.challenge) throw new Error('challenge failed');
+  for (let n = 0; n < 2_000_000; n++) {
+    const nonce = String(n);
+    if (sha256(`${data.challenge}:${nonce}`).startsWith(data.difficulty || '0000')) {
+      return { challenge: data.challenge, nonce };
+    }
+  }
+  throw new Error('pow failed');
+}
 let pass = 0;
 let failed = 0;
 function check(name, cond, extra = '') {
@@ -23,10 +37,15 @@ function check(name, cond, extra = '') {
 }
 
 async function api(p, { method = 'GET', body, cookie, headers = {} } = {}) {
-  const payload =
-    body !== undefined && typeof body === 'object' && !Array.isArray(body)
-      ? { hp: '', elapsedMs: 1500, ...body }
-      : body;
+  let payload = body;
+  if (body !== undefined && typeof body === 'object' && !Array.isArray(body)) {
+    const { __skipPow, ...rest } = body;
+    payload = { hp: '', elapsedMs: 1500, ...rest };
+    const needsPow = method === 'POST' && (/^\/api\/topics$/.test(p) || /^\/api\/topics\/\d+\/replies$/.test(p));
+    if (needsPow && payload.pow === undefined && !__skipPow) {
+      payload = { ...payload, pow: await solvePow() };
+    }
+  }
   const res = await fetch(BASE + p, {
     method,
     headers: {
@@ -409,6 +428,119 @@ try {
   for (const id of [topicA, topicB, topicC, topicD, topicE, topicF, topicG]) {
     await api(`/api/topics/${id}`, { method: 'PATCH', body: { action: 'delete' }, cookie: adminCookie });
   }
+
+  // 18. security A: PoW / readonly / ipban+ip-clean / admin session revoke
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: 'powtest', title: '无pow测试帖', body: 'x', __skipPow: true },
+    headers: { 'x-forwarded-for': '198.51.100.31' },
+  });
+  check('missing pow rejected 400', r.status === 400 && String(r.data?.error).includes('人机验证'), JSON.stringify(r.data));
+
+  const chalRes = await (await fetch(BASE + '/api/challenge')).json();
+  check('challenge endpoint ok', chalRes.ok === true && /^[a-f0-9]{32}$/.test(chalRes.challenge) && chalRes.difficulty === '0000');
+  let badNonce = '0';
+  for (let n = 0; n < 100; n++) {
+    if (!sha256(`${chalRes.challenge}:${n}`).startsWith('0000')) {
+      badNonce = String(n);
+      break;
+    }
+  }
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: 'powtest', title: '错pow测试帖', body: 'x', hp: '', elapsedMs: 1500, pow: { challenge: chalRes.challenge, nonce: badNonce } },
+    headers: { 'x-forwarded-for': '198.51.100.32' },
+  });
+  check('invalid pow rejected 400', r.status === 400 && String(r.data?.error).includes('人机验证'), JSON.stringify(r.data));
+
+  const goodPow = await solvePow();
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: 'powtest', title: '重放pow测试帖', body: 'x', hp: '', elapsedMs: 1500, pow: goodPow },
+    headers: { 'x-forwarded-for': '198.51.100.33' },
+  });
+  check('valid pow creates topic 201', r.status === 201, JSON.stringify(r.data));
+  const powTopicId = r.data?.id;
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: 'powtest', title: '重放pow测试帖2', body: 'x', hp: '', elapsedMs: 1500, pow: goodPow },
+    headers: { 'x-forwarded-for': '198.51.100.35' },
+  });
+  check('replayed pow rejected 400', r.status === 400 && String(r.data?.error).includes('人机验证'), JSON.stringify(r.data));
+
+  r = await api('/api/admin/settings', { method: 'PATCH', body: { readonly: true }, cookie: adminCookie });
+  check('enable readonly 200', r.status === 200, JSON.stringify(r.data));
+  check('new page shows readonly notice', (await page('/new')).text.includes('站点维护中'));
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: 'rotest', title: '只读测试帖', body: 'x' },
+    headers: { 'x-forwarded-for': '198.51.100.41' },
+  });
+  check('posting blocked in readonly 403', r.status === 403 && String(r.data?.error).includes('维护'), JSON.stringify(r.data));
+  r = await api(`/api/topics/${topicA}`, { method: 'PATCH', body: { editToken: tokenA, title: '只读编辑', body: 'x' } });
+  check('editing blocked in readonly 403', r.status === 403 && String(r.data?.error).includes('维护'), JSON.stringify(r.data));
+  r = await api('/api/admin/settings', { method: 'PATCH', body: { readonly: false }, cookie: adminCookie });
+  check('disable readonly 200', r.status === 200);
+  r = await api('/api/admin/settings', { method: 'PATCH', body: { readonly: true } });
+  check('settings without admin 403', r.status === 403);
+
+  r = await api('/api/admin/ipban', { method: 'POST', body: { ip: '203.0.113.60', reason: 'smoke' }, cookie: adminCookie });
+  check('ipban add 200', r.status === 200, JSON.stringify(r.data));
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: 'banuser', title: '封禁测试帖', body: 'x' },
+    headers: { 'x-forwarded-for': '203.0.113.60' },
+  });
+  check('banned ip posting 403', r.status === 403 && String(r.data?.error).includes('禁止'), JSON.stringify(r.data));
+  check('admin page shows banned ip', (await page('/admin', adminCookie)).text.includes('203.0.113.60'));
+  r = await api('/api/admin/ipban', { method: 'DELETE', body: { ip: '203.0.113.60' }, cookie: adminCookie });
+  check('ipban remove 200', r.status === 200);
+
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: '清内容测试', title: 'IP清理测试帖', body: 'x' },
+    headers: { 'x-forwarded-for': '203.0.113.61' },
+  });
+  check('topic for ip-clean created', r.status === 201 && r.data?.id, JSON.stringify(r.data));
+  const ipCleanTopic = r.data?.id;
+  r = await api(`/api/topics/${ipCleanTopic}/replies`, {
+    method: 'POST',
+    body: { authorName: '清内容测试', body: '将被清理的回复' },
+    headers: { 'x-forwarded-for': '203.0.113.61' },
+  });
+  check('reply for ip-clean created', r.status === 201, JSON.stringify(r.data));
+  const ipRow = (await db.query('SELECT author_ip FROM topics WHERE id=$1', [ipCleanTopic])).rows[0];
+  check('author_ip stored on topic', ipRow.author_ip === '203.0.113.61', JSON.stringify(ipRow));
+  const replyIpRow = (await db.query('SELECT author_ip FROM replies WHERE topic_id=$1 LIMIT 1', [ipCleanTopic])).rows[0];
+  check('author_ip stored on reply', replyIpRow && replyIpRow.author_ip === '203.0.113.61', JSON.stringify(replyIpRow));
+  r = await api('/api/admin/ip-clean', { method: 'POST', body: { ip: '203.0.113.61' }, cookie: adminCookie });
+  check('ip-clean 200', r.status === 200 && r.data?.topics === 1 && r.data?.replies === 1, JSON.stringify(r.data));
+  const ipt = (await db.query('SELECT is_deleted, reply_count FROM topics WHERE id=$1', [ipCleanTopic])).rows[0];
+  check('ip-clean soft-deleted topic and fixed count', ipt.is_deleted === true && ipt.reply_count === 0, JSON.stringify(ipt));
+  check('ip-clean topic hidden from home', !(await page('/')).text.includes('IP清理测试帖'));
+  r = await api('/api/admin/ip-clean', { method: 'POST', body: { ip: 'bad-ip' }, cookie: adminCookie });
+  check('ip-clean invalid ip 400', r.status === 400);
+  r = await api('/api/admin/ipban', { method: 'POST', body: { ip: '1.2.3.4' } });
+  check('ipban api without admin 403', r.status === 403);
+
+  const adminPageB = await page('/admin', adminCookie);
+  check('admin page shows security sections', adminPageB.text.includes('封禁 IP') && adminPageB.text.includes('正常发帖'));
+
+  await db.query("DELETE FROM replies WHERE body = '将被清理的回复'");
+  await db.query("DELETE FROM topics WHERE author_name = 'powtest' OR id = $1", [powTopicId]);
+
+  // 18d admin session revoke (logout all)
+  r = await api('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD } });
+  const adminCookie2 = r.res.headers.getSetCookie()[0].split(';')[0];
+  check('second admin session created', r.status === 200 && adminCookie2 && adminCookie2 !== adminCookie);
+  r = await api('/api/admin/logout', { method: 'POST', body: { all: true }, cookie: adminCookie2 });
+  check('logout all 200', r.status === 200);
+  r = await api(`/api/topics/${topicB}`, { method: 'PATCH', body: { action: 'pin' }, cookie: adminCookie });
+  check('old session revoked after logout-all 403', r.status === 403, JSON.stringify(r.data));
+  r = await api(`/api/topics/${topicB}`, { method: 'PATCH', body: { action: 'pin' }, cookie: adminCookie2 });
+  check('second session also revoked 403', r.status === 403);
+  r = await api('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD } });
+  check('re-login after logout-all works', r.status === 200 && !!r.res.headers.getSetCookie()[0]);
 } finally {
   await db.end();
 }

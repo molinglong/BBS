@@ -104,6 +104,15 @@ backups/ logs/       运行时产物（不入库）
 - **词库更新**：替换 `lexicon/files` 与 `manifest.json` 后跑 `node scripts/import-lexicon.mjs`（或重建容器自动检测 hash）；来源 `enabled` 状态只在首次插入时取 manifest，之后以管理端开关为准
 - **迁移**：`migrations/003_lexicon.sql`（`is_pending` 列、词库相关表）
 
+## 安全 A 组加固（应急 / 封禁 / 会话 / 提醒 / PoW）
+
+- **应急只读开关**：`/admin` 顶部「开启只读维护」/「恢复正常发帖」（也可 `.env` 设 `FORUM_READONLY=1` 强制）；开启后发帖/回复/编辑全部 403，`/new` 与帖子页显示维护提示；设置存 `site_settings.readonly`
+- **发帖 IP 记录 + 封禁 + 清理**：`topics.author_ip` / `replies.author_ip`（仅管理员可见，30 天后自动置空）；`ip_bans` 表（永久或按小时）；被禁 IP 发帖/回复/编辑返回 403；`/admin`「封禁 IP」区可手动封禁/解封，每条帖子/待审项旁有「封禁 IP」「清内容」（软删除该 IP 全部帖子与回复并重算回复数）；接口 `/api/admin/ipban`（POST/DELETE）、`/api/admin/ip-clean`、`/api/admin/settings`
+- **管理员会话可吊销**：cookie 改为随机 token，服务端 `admin_sessions` 表存哈希 + 12h 过期；`/admin` 顶部「退出所有设备」清空全部会话（`POST /api/admin/logout {all:true}`）；升级后旧 cookie 全部失效需重新登录
+- **提醒 webhook**：`.env` 设 `NOTIFY_WEBHOOK_URL`（钉钉/飞书群机器人地址，留空不发送）→ 待审新帖/回复/编辑、管理后台连续 5 次口令错误锁定、`backup.sh` 备份失败或磁盘 ≥85% 时会推送文本消息
+- **PoW 人机验证**：发帖/回复/楼中楼提交前前端 `GET /api/challenge` 取随机挑战与难度 `0000`（16 bit），浏览器用纯 JS SHA-256 计算 `sha256(challenge:nonce)` 前 4 位为 0 的 nonce（平均 ~0.3s，无外部依赖），服务端 `verifyPow` 单次消费校验（`pow_challenges` 表，5 分钟有效，重放/错误/缺失均 400）；相关文件 `src/lib/{pow,powClient,sha256}.ts`、`src/app/api/challenge/route.ts`
+- **迁移**：`migrations/005_security_a.sql`
+
 ## 分页与排序
 
 - **帖子列表**（首页 `/`、板块 `/c/<slug>`）：20 条/页，上一页/下一页 + 数字页码（`…` 省略）

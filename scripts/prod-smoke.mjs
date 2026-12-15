@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 
 const ENV_FILE = process.env.ENV_FILE || '/opt/luntan/.env';
 const env = {};
@@ -14,6 +15,20 @@ const SENS_REPLY = `敏感回复 0000-qq.cn ${RUN}`;
 console.log(`SMOKE_MARKER=${RUN}`);
 console.log(`SMOKE_CLEANUP_SQL=DELETE FROM topics WHERE title = '${TITLE}'; DELETE FROM replies WHERE body LIKE '%${RUN}%';`);
 
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+async function solvePow() {
+  const res = await fetch(BASE + '/api/challenge');
+  const data = await res.json().catch(() => ({}));
+  if (!data?.ok || !data.challenge) throw new Error('challenge failed');
+  for (let n = 0; n < 2_000_000; n++) {
+    const nonce = String(n);
+    if (sha256(`${data.challenge}:${nonce}`).startsWith(data.difficulty || '0000')) {
+      return { challenge: data.challenge, nonce };
+    }
+  }
+  throw new Error('pow failed');
+}
+
 let pass = 0;
 let failed = 0;
 function check(name, cond, extra = '') {
@@ -27,10 +42,14 @@ function check(name, cond, extra = '') {
 }
 
 async function api(p, { method = 'GET', body, cookie, headers = {} } = {}) {
-  const payload =
-    body !== undefined && typeof body === 'object' && !Array.isArray(body)
-      ? { hp: '', elapsedMs: 1500, ...body }
-      : body;
+  let payload = body;
+  if (body !== undefined && typeof body === 'object' && !Array.isArray(body)) {
+    payload = { hp: '', elapsedMs: 1500, ...body };
+    const needsPow = method === 'POST' && (/^\/api\/topics$/.test(p) || /^\/api\/topics\/\d+\/replies$/.test(p));
+    if (needsPow && payload.pow === undefined) {
+      payload = { ...payload, pow: await solvePow() };
+    }
+  }
   const res = await fetch(BASE + p, {
     method,
     headers: {

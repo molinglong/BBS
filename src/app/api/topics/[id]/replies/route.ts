@@ -4,6 +4,10 @@ import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { generateEditToken, hashToken } from '@/lib/auth';
 import { dbRateLimit } from '@/lib/dbLimit';
 import { hasSensitiveText } from '@/lib/lexicon';
+import { isIpBanned } from '@/lib/bans';
+import { isReadOnly } from '@/lib/settings';
+import { verifyPow } from '@/lib/pow';
+import { notify } from '@/lib/notify';
 import { validateId, validateUsername, validateBody, checkBotSignals } from '@/lib/validate';
 
 export const runtime = 'nodejs';
@@ -18,6 +22,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const ip = clientIp(req);
   try {
+    if (await isIpBanned(ip)) return fail(403, '你已被禁止发言');
+    if (await isReadOnly()) return fail(403, '站点维护中，暂时关闭回复');
     const rlMin = await dbRateLimit(`reply:min:${ip}`, 15, 60_000);
     if (!rlMin.ok) return fail(429, `回复太频繁，请 ${rlMin.retryAfterSec} 秒后再试`);
     const rlHr = await dbRateLimit(`reply:hr:${ip}`, 100, 60 * 60_000);
@@ -33,10 +39,32 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const bot = checkBotSignals(data);
   if (bot) return fail(400, bot);
 
+  try {
+    if (!(await verifyPow(data.pow))) return fail(400, '人机验证失败，请刷新页面后重试');
+  } catch (e) {
+    console.error('[api/topics replies POST pow]', e);
+    return fail(500, '服务器出错了，请稍后再试');
+  }
+
   const username = validateUsername(data.authorName);
   if (!username.ok) return fail(400, username.error);
   const body = validateBody(data.body, 5000, '回复内容');
   if (!body.ok) return fail(400, body.error);
+
+  let parentId: number | null = null;
+  if (data.parentId !== undefined && data.parentId !== null && data.parentId !== '') {
+    const parsedParent = validateId(String(data.parentId));
+    if (!parsedParent) return fail(400, '目标楼层不存在');
+    parentId = parsedParent;
+  }
+
+  let replyToAuthor: string | null = null;
+  if (parentId && typeof data.replyToAuthor === 'string') {
+    const trimmed = data.replyToAuthor.trim();
+    if (trimmed.length > 0 && trimmed.length <= 20) {
+      replyToAuthor = trimmed;
+    }
+  }
 
   let pending = false;
   try {
@@ -63,13 +91,31 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       return fail(403, '帖子已锁定，不能回复');
     }
 
+    if (parentId !== null) {
+      const pRes = await client.query<{ id: string; topic_id: string; parent_id: string | null; is_deleted: boolean; is_pending: boolean }>(
+        'SELECT id, topic_id, parent_id, is_deleted, is_pending FROM replies WHERE id = $1',
+        [parentId]
+      );
+      if (
+        pRes.rowCount === 0 ||
+        Number(pRes.rows[0].topic_id) !== topicId ||
+        pRes.rows[0].is_deleted ||
+        pRes.rows[0].is_pending ||
+        pRes.rows[0].parent_id !== null
+      ) {
+        await client.query('ROLLBACK');
+        return fail(400, '目标楼层不存在或不可回复');
+      }
+    }
+
     const editToken = generateEditToken();
-    const r = await client.query<{ id: string }>(
-      `INSERT INTO replies (topic_id, body, author_name, edit_token_hash, is_pending)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id`,
-      [topicId, body.value, username.value, hashToken(editToken), pending]
+    const r = await client.query<{ id: string; created_at: Date }>(
+      `INSERT INTO replies (topic_id, parent_id, reply_to_author, body, author_name, edit_token_hash, is_pending, author_ip)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING id, created_at`,
+      [topicId, parentId, replyToAuthor, body.value, username.value, hashToken(editToken), pending, ip]
     );
+
     let replyCount = t.rows[0].reply_count;
     if (!pending) {
       const u = await client.query<{ reply_count: number }>(
@@ -80,8 +126,43 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       );
       replyCount = u.rows[0].reply_count;
     }
+
+    let topReplyCount = replyCount;
+    let subCount = 0;
+    if (parentId === null) {
+      const tc = await client.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM replies WHERE topic_id = $1 AND parent_id IS NULL AND NOT is_deleted AND NOT is_pending',
+        [topicId]
+      );
+      topReplyCount = tc.rows[0].n;
+    } else {
+      const sc = await client.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM replies WHERE parent_id = $1 AND NOT is_deleted AND NOT is_pending',
+        [parentId]
+      );
+      subCount = sc.rows[0].n;
+    }
+
     await client.query('COMMIT');
-    return ok({ id: Number(r.rows[0].id), editToken, replyCount, pending }, 201);
+    if (pending) {
+      void notify(`[luntan] 新回复待审核 #${r.rows[0].id}（帖子 #${topicId}，作者 ${username.value}）`);
+    }
+    return ok(
+      {
+        id: Number(r.rows[0].id),
+        parentId,
+        replyToAuthor,
+        authorName: username.value,
+        body: body.value,
+        createdAt: r.rows[0].created_at.toISOString(),
+        editToken,
+        replyCount,
+        topReplyCount,
+        subCount,
+        pending,
+      },
+      201
+    );
   } catch (e) {
     try {
       await client.query('ROLLBACK');

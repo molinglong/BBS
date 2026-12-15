@@ -1,13 +1,19 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { getPool } from '@/db';
-import { ADMIN_COOKIE, isAdminCookie } from '@/lib/auth';
+import { ADMIN_COOKIE } from '@/lib/auth';
+import { isAdminSession } from '@/lib/adminSession';
+import { getSetting } from '@/lib/settings';
 import { formatTime } from '@/lib/format';
 import AdminLogin from '@/components/AdminLogin';
 import AdminTopicActions from '@/components/AdminTopicActions';
 import AdminPendingActions from '@/components/AdminPendingActions';
 import AdminLexicon from '@/components/AdminLexicon';
+import AdminReadonlyToggle from '@/components/AdminReadonlyToggle';
+import AdminBans, { type BanItem } from '@/components/AdminBans';
+import AdminIpActions from '@/components/AdminIpActions';
 import LogoutButton from '@/components/LogoutButton';
+import LogoutAllButton from '@/components/LogoutAllButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +21,7 @@ type AdminTopic = {
   id: string;
   title: string;
   author_name: string;
+  author_ip: string | null;
   is_pinned: boolean;
   is_locked: boolean;
   is_deleted: boolean;
@@ -30,6 +37,7 @@ type AuditRow = {
   target_type: string;
   target_id: string | null;
   ip: string | null;
+  detail: string | null;
   created_at: Date;
 };
 
@@ -38,6 +46,7 @@ type PendingTopic = {
   title: string;
   body: string;
   author_name: string;
+  author_ip: string | null;
   created_at: Date;
   category_name: string;
 };
@@ -48,14 +57,17 @@ type PendingReply = {
   topic_title: string;
   body: string;
   author_name: string;
+  author_ip: string | null;
   created_at: Date;
 };
 
 type SourceRow = { id: string; label: string; enabled: boolean; word_count: number };
 
+type BanRow = { ip: string; reason: string; created_at: Date; expires_at: Date | null };
+
 export default async function AdminPage() {
   const cookieStore = await cookies();
-  if (!isAdminCookie(cookieStore.get(ADMIN_COOKIE)?.value)) {
+  if (!(await isAdminSession(cookieStore.get(ADMIN_COOKIE)?.value))) {
     return (
       <>
         <div className="page-head">
@@ -67,29 +79,29 @@ export default async function AdminPage() {
   }
 
   const pool = getPool();
-  const [res, auditRes, pendingTopics, pendingReplies, sources, customWords] = await Promise.all([
+  const [res, auditRes, pendingTopics, pendingReplies, sources, customWords, bans, readOnlyRaw] = await Promise.all([
     pool.query<AdminTopic>(
-      `SELECT t.id, t.title, t.author_name, t.is_pinned, t.is_locked, t.is_deleted,
+      `SELECT t.id, t.title, t.author_name, t.author_ip, t.is_pinned, t.is_locked, t.is_deleted,
               t.created_at, t.reply_count, t.view_count, c.name AS category_name
        FROM topics t JOIN categories c ON c.id = t.category_id
        ORDER BY t.created_at DESC
        LIMIT 200`
     ),
     pool.query<AuditRow>(
-      `SELECT id, action, target_type, target_id, ip, created_at
+      `SELECT id, action, target_type, target_id, ip, detail, created_at
        FROM admin_audit
        ORDER BY id DESC
        LIMIT 50`
     ),
     pool.query<PendingTopic>(
-      `SELECT t.id, t.title, t.body, t.author_name, t.created_at, c.name AS category_name
+      `SELECT t.id, t.title, t.body, t.author_name, t.author_ip, t.created_at, c.name AS category_name
        FROM topics t JOIN categories c ON c.id = t.category_id
        WHERE t.is_pending AND NOT t.is_deleted
        ORDER BY t.created_at DESC
        LIMIT 100`
     ),
     pool.query<PendingReply>(
-      `SELECT r.id, r.topic_id, t.title AS topic_title, r.body, r.author_name, r.created_at
+      `SELECT r.id, r.topic_id, t.title AS topic_title, r.body, r.author_name, r.author_ip, r.created_at
        FROM replies r JOIN topics t ON t.id = r.topic_id
        WHERE r.is_pending AND NOT r.is_deleted
        ORDER BY r.created_at DESC
@@ -97,15 +109,41 @@ export default async function AdminPage() {
     ),
     pool.query<SourceRow>('SELECT id, label, enabled, word_count FROM sensitive_sources ORDER BY sort_order, id'),
     pool.query<{ word: string }>('SELECT word FROM sensitive_custom_words ORDER BY created_at DESC LIMIT 200'),
+    pool.query<BanRow>(
+      `SELECT ip, reason, created_at, expires_at FROM ip_bans
+       WHERE expires_at IS NULL OR expires_at > now()
+       ORDER BY created_at DESC LIMIT 100`
+    ),
+    getSetting('readonly', 'false'),
   ]);
 
+  const readOnly = readOnlyRaw === 'true';
   const pendingCount = pendingTopics.rows.length + pendingReplies.rows.length;
+  const banItems: BanItem[] = bans.rows.map((b) => ({
+    ip: b.ip,
+    reason: b.reason,
+    created_at: new Date(b.created_at).toISOString(),
+    expires_at: b.expires_at ? new Date(b.expires_at).toISOString() : null,
+  }));
 
   return (
     <>
       <div className="page-head">
         <h1 className="page-title">管理后台</h1>
-        <LogoutButton />
+        <div className="admin-actions">
+          <LogoutAllButton />
+          <LogoutButton />
+        </div>
+      </div>
+
+      <div
+        className="notice"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}
+      >
+        <span>
+          站点状态：<strong>{readOnly ? '只读维护中（已暂停发帖/回复/编辑）' : '正常发帖'}</strong>
+        </span>
+        <AdminReadonlyToggle readOnly={readOnly} />
       </div>
 
       <section className="pending-section">
@@ -123,12 +161,21 @@ export default async function AdminPage() {
                   <span>{t.category_name}</span>
                   <span>·</span>
                   <span>{t.author_name}</span>
+                  {t.author_ip && (
+                    <>
+                      <span>·</span>
+                      <span className="mono">IP {t.author_ip}</span>
+                    </>
+                  )}
                   <span>·</span>
                   <span className="mono">{formatTime(t.created_at)}</span>
                 </div>
                 <div className="pending-title">{t.title}</div>
                 <div className="pending-body">{t.body}</div>
-                <AdminPendingActions type="topic" id={Number(t.id)} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <AdminPendingActions type="topic" id={Number(t.id)} />
+                  {t.author_ip && <AdminIpActions ip={t.author_ip} />}
+                </div>
               </div>
             ))}
             {pendingReplies.rows.map((r) => (
@@ -136,13 +183,22 @@ export default async function AdminPage() {
                 <div className="admin-meta">
                   <span className="badge badge-pin">待审回复</span>
                   <span>{r.author_name}</span>
+                  {r.author_ip && (
+                    <>
+                      <span>·</span>
+                      <span className="mono">IP {r.author_ip}</span>
+                    </>
+                  )}
                   <span>·</span>
                   <span className="mono">{formatTime(r.created_at)}</span>
                   <span>·</span>
                   <Link href={`/t/${r.topic_id}`}>帖子：{r.topic_title}</Link>
                 </div>
                 <div className="pending-body">{r.body}</div>
-                <AdminPendingActions type="reply" id={Number(r.id)} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <AdminPendingActions type="reply" id={Number(r.id)} />
+                  {r.author_ip && <AdminIpActions ip={r.author_ip} />}
+                </div>
               </div>
             ))}
           </div>
@@ -169,6 +225,12 @@ export default async function AdminPage() {
                   <span>{t.category_name}</span>
                   <span>·</span>
                   <span>{t.author_name}</span>
+                  {t.author_ip && (
+                    <>
+                      <span>·</span>
+                      <span className="mono">IP {t.author_ip}</span>
+                    </>
+                  )}
                   <span>·</span>
                   <span className="mono">{formatTime(t.created_at)}</span>
                   <span>·</span>
@@ -177,15 +239,26 @@ export default async function AdminPage() {
                   <span className="mono">{t.view_count} 浏览</span>
                 </div>
               </div>
-              <AdminTopicActions
-                topicId={Number(t.id)}
-                isPinned={t.is_pinned}
-                isLocked={t.is_locked}
-                isDeleted={t.is_deleted}
-              />
+              <div className="admin-actions">
+                <AdminTopicActions
+                  topicId={Number(t.id)}
+                  isPinned={t.is_pinned}
+                  isLocked={t.is_locked}
+                  isDeleted={t.is_deleted}
+                />
+                {t.author_ip && <AdminIpActions ip={t.author_ip} />}
+              </div>
             </div>
           ))}
         </div>
+      </section>
+
+      <section className="audit-section">
+        <h2 className="section-title">封禁 IP</h2>
+        <p className="hint" style={{ marginTop: 10 }}>
+          封禁后该 IP 无法发帖、回复、编辑；「清内容」会软删除该 IP 发布的全部帖子与回复。发帖 IP 记录保留 30 天后自动清除。
+        </p>
+        <AdminBans bans={banItems} />
       </section>
 
       <section className="audit-section">
@@ -211,6 +284,7 @@ export default async function AdminPage() {
                 <span className="mono">
                   {a.target_type}
                   {a.target_id ? ` #${a.target_id}` : ''}
+                  {a.detail ? ` (${a.detail})` : ''}
                 </span>
                 <span className="mono">IP {a.ip ?? '-'}</span>
               </li>

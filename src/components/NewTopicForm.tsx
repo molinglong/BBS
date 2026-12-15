@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { solvePow } from '@/lib/powClient';
 
 type Category = { id: number; name: string };
 
@@ -28,6 +29,11 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
     setError('');
     setSubmitting(true);
     try {
+      const pow = await solvePow().catch(() => null);
+      if (!pow) {
+        setError('人机验证失败，请重试');
+        return;
+      }
       const res = await fetch('/api/topics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -38,6 +44,7 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
           body,
           hp,
           elapsedMs: Date.now() - startedAt.current,
+          pow,
         }),
       });
       const data = await res.json().catch(() => ({}));

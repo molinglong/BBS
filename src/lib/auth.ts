@@ -29,16 +29,3 @@ export function verifyAdminPassword(input: string): boolean {
   if (!expected || !input) return false;
   return safeEqual(input, expected);
 }
-
-export function createAdminCookieValue(): string {
-  const secret = process.env.ADMIN_SECRET;
-  if (!secret) throw new Error('ADMIN_SECRET is not set');
-  return crypto.createHmac('sha256', secret).update('luntan-admin-v1').digest('hex');
-}
-
-export function isAdminCookie(value: string | undefined): boolean {
-  const secret = process.env.ADMIN_SECRET;
-  if (!value || !secret) return false;
-  const expected = crypto.createHmac('sha256', secret).update('luntan-admin-v1').digest('hex');
-  return safeEqual(value, expected);
-}

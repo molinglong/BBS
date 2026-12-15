@@ -2,18 +2,22 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { getPool } from '@/db';
-import { ADMIN_COOKIE, isAdminCookie } from '@/lib/auth';
+import { ADMIN_COOKIE } from '@/lib/auth';
+import { isAdminSession } from '@/lib/adminSession';
+import { isReadOnly } from '@/lib/settings';
 import { validateId } from '@/lib/validate';
 import { formatTime, wasEdited } from '@/lib/format';
 import { parseReplyOrder } from '@/lib/sort';
 import Pagination from '@/components/Pagination';
 import ReplyForm from '@/components/ReplyForm';
 import TopicActions from '@/components/TopicActions';
-import ReplyActions from '@/components/ReplyActions';
+import FloorReplies, { type SubReplyItem } from '@/components/FloorReplies';
+import ScrollToReplyButton from '@/components/ScrollToReplyButton';
 
 export const dynamic = 'force-dynamic';
 
 const REPLIES_PER_PAGE = 20;
+const INITIAL_SUB_LIMIT = 3;
 
 type Topic = {
   id: string;
@@ -39,6 +43,16 @@ type Reply = {
   body: string;
   created_at: Date;
   updated_at: Date;
+};
+
+type SubReplyPreviewRow = {
+  id: string;
+  parent_id: string;
+  author_name: string;
+  reply_to_author: string | null;
+  body: string;
+  created_at: Date;
+  total_count: number;
 };
 
 export default async function TopicPage({
@@ -67,7 +81,7 @@ export default async function TopicPage({
   const topic = tRes.rows[0];
 
   const cookieStore = await cookies();
-  const isAdmin = isAdminCookie(cookieStore.get(ADMIN_COOKIE)?.value);
+  const isAdmin = await isAdminSession(cookieStore.get(ADMIN_COOKIE)?.value);
   if (topic.is_deleted && !isAdmin) notFound();
 
   if (topic.is_pending && !isAdmin) {
@@ -83,12 +97,13 @@ export default async function TopicPage({
 
   await pool.query('UPDATE topics SET view_count = view_count + 1 WHERE id = $1', [topicId]);
 
+  // 主楼分页仅统计顶层回复 (parent_id IS NULL)
   const countRes = await pool.query<{ n: number }>(
-    'SELECT count(*)::int AS n FROM replies WHERE topic_id = $1 AND NOT is_deleted AND NOT is_pending',
+    'SELECT count(*)::int AS n FROM replies WHERE topic_id = $1 AND parent_id IS NULL AND NOT is_deleted AND NOT is_pending',
     [topicId]
   );
-  const totalReplies = countRes.rows[0].n;
-  const totalPages = Math.max(1, Math.ceil(totalReplies / REPLIES_PER_PAGE));
+  const totalTopReplies = countRes.rows[0].n;
+  const totalPages = Math.max(1, Math.ceil(totalTopReplies / REPLIES_PER_PAGE));
   const requested = Math.max(1, parseInt(sp.page ?? '1', 10) || 1);
   if (requested > totalPages && requested > 1) notFound();
   const curPage = Math.min(requested, totalPages);
@@ -97,12 +112,51 @@ export default async function TopicPage({
   const repliesRes = await pool.query<Reply>(
     `SELECT id, author_name, body, created_at, updated_at
      FROM replies
-     WHERE topic_id = $1 AND NOT is_deleted AND NOT is_pending
+     WHERE topic_id = $1 AND parent_id IS NULL AND NOT is_deleted AND NOT is_pending
      ORDER BY created_at ${orderSql}, id ${orderSql}
      LIMIT $2 OFFSET $3`,
     [topicId, REPLIES_PER_PAGE, (curPage - 1) * REPLIES_PER_PAGE]
   );
   const replies = repliesRes.rows;
+
+  // 一次窗口函数 SQL 批量拉取本页所有主楼的前 3 条子回复与子回复总数
+  const subMap = new Map<string, { items: SubReplyItem[]; total: number }>();
+  if (replies.length > 0) {
+    const parentIds = replies.map((r) => r.id);
+    const subRes = await pool.query<SubReplyPreviewRow>(
+      `WITH ranked AS (
+         SELECT id, parent_id, author_name, reply_to_author, body, created_at,
+                ROW_NUMBER() OVER (PARTITION BY parent_id ORDER BY created_at ASC, id ASC) AS rn,
+                COUNT(*) OVER (PARTITION BY parent_id)::int AS total_count
+         FROM replies
+         WHERE parent_id = ANY($1::bigint[])
+           AND NOT is_deleted
+           AND NOT is_pending
+       )
+       SELECT id, parent_id, author_name, reply_to_author, body, created_at, total_count
+       FROM ranked
+       WHERE rn <= $2
+       ORDER BY parent_id ASC, rn ASC`,
+      [parentIds, INITIAL_SUB_LIMIT]
+    );
+    for (const row of subRes.rows) {
+      let bucket = subMap.get(row.parent_id);
+      if (!bucket) {
+        bucket = { items: [], total: row.total_count };
+        subMap.set(row.parent_id, bucket);
+      }
+      bucket.items.push({
+        id: Number(row.id),
+        authorName: row.author_name,
+        replyToAuthor: row.reply_to_author,
+        body: row.body,
+        createdAt: row.created_at.toISOString(),
+      });
+    }
+  }
+
+  const readOnly = await isReadOnly();
+  const canReply = !topic.is_locked && !topic.is_deleted && !readOnly;
 
   return (
     <div className="topic-page">
@@ -114,6 +168,7 @@ export default async function TopicPage({
 
       {topic.is_deleted && <div className="notice notice-danger">此帖已被删除（仅管理员可见）。</div>}
       {topic.is_pending && <div className="notice">此帖待审核（访客不可见），可点下方「通过审核」或在管理后台处理。</div>}
+      {readOnly && <div className="notice">站点维护中，暂时关闭回复。</div>}
 
       <div className="tb-frame">
         {/* 顶部标题栏 */}
@@ -140,6 +195,7 @@ export default async function TopicPage({
           <div className="tb-content-col">
             <div className="post-body">{topic.body}</div>
             <div className="tb-tail">
+              {canReply && <ScrollToReplyButton />}
               <TopicActions
                 topicId={topicId}
                 title={topic.title}
@@ -160,7 +216,7 @@ export default async function TopicPage({
           </div>
         </article>
 
-        {totalReplies > 0 && (
+        {totalTopReplies > 0 && (
           <div className="tb-sort-bar">
             <span className="sort-label">回复排序</span>
             <Link href={`/t/${topicId}`} className={`sort-link${order === 'asc' ? ' is-active' : ''}`}>
@@ -172,11 +228,12 @@ export default async function TopicPage({
           </div>
         )}
 
-        {/* 2楼起：回复 */}
+        {/* 2楼起：主回复 + B 站式楼中楼 */}
         {replies.map((r, idx) => {
           const pos = (curPage - 1) * REPLIES_PER_PAGE + idx;
-          const floor = order === 'desc' ? totalReplies - pos + 1 : pos + 2;
+          const floor = order === 'desc' ? totalTopReplies - pos + 1 : pos + 2;
           const isOp = r.author_name === topic.author_name;
+          const sub = subMap.get(r.id);
           return (
             <article key={r.id} id={`reply-${r.id}`} className="tb-floor">
               <div className="tb-author-col">
@@ -186,14 +243,21 @@ export default async function TopicPage({
               </div>
               <div className="tb-content-col">
                 <div className="post-body">{r.body}</div>
-                <div className="tb-tail">
-                  <ReplyActions replyId={Number(r.id)} body={r.body} isAdmin={isAdmin} />
-                  <div className="tb-tail-meta mono">
-                    <span>{floor}楼</span>
-                    <span>·</span>
-                    <span>{formatTime(r.created_at)}</span>
-                    {wasEdited(r.created_at, r.updated_at) && <span className="edited-mark">（已编辑）</span>}
-                  </div>
+                <div>
+                  <FloorReplies
+                    topicId={topicId}
+                    topicAuthor={topic.author_name}
+                    replyId={Number(r.id)}
+                    floor={floor}
+                    authorName={r.author_name}
+                    body={r.body}
+                    createdAtText={formatTime(r.created_at)}
+                    edited={wasEdited(r.created_at, r.updated_at)}
+                    isAdmin={isAdmin}
+                    canReply={canReply}
+                    initialChildren={sub?.items ?? []}
+                    totalChildren={sub?.total ?? 0}
+                  />
                 </div>
               </div>
             </article>
@@ -212,6 +276,8 @@ export default async function TopicPage({
         <div className="notice tb-notice-bottom">帖子已锁定，不能再回复。</div>
       ) : topic.is_deleted ? (
         <div className="notice tb-notice-bottom">帖子已删除，不能再回复。</div>
+      ) : readOnly ? (
+        <div className="notice tb-notice-bottom">站点维护中，暂时关闭回复。</div>
       ) : (
         <ReplyForm topicId={topicId} />
       )}

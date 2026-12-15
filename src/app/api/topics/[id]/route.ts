@@ -4,10 +4,13 @@ import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { dbRateLimit } from '@/lib/dbLimit';
 import { logAdminAudit } from '@/lib/audit';
 import { hasSensitiveText } from '@/lib/lexicon';
+import { isAdminSession } from '@/lib/adminSession';
+import { isIpBanned } from '@/lib/bans';
+import { isReadOnly } from '@/lib/settings';
+import { notify } from '@/lib/notify';
 import {
   ADMIN_COOKIE,
   EDIT_WINDOW_MS,
-  isAdminCookie,
   tokensMatch,
 } from '@/lib/auth';
 import { validateId, validateTitle, validateBody } from '@/lib/validate';
@@ -44,7 +47,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
   const ip = clientIp(req);
   const action = typeof data.action === 'string' ? data.action : null;
-  const isAdmin = isAdminCookie(req.cookies.get(ADMIN_COOKIE)?.value);
+  const isAdmin = await isAdminSession(req.cookies.get(ADMIN_COOKIE)?.value);
   const pool = getPool();
 
   if (isAdmin && action && action in ADMIN_ACTIONS) {
@@ -63,6 +66,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (!editToken) return fail(403, '没有权限');
 
   try {
+    if (await isIpBanned(ip)) return fail(403, '你已被禁止发言');
+    if (await isReadOnly()) return fail(403, '站点维护中，暂时关闭编辑');
     const rl = await dbRateLimit(`edittopic:${ip}`, 120, 10 * 60_000);
     if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
 
@@ -91,6 +96,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       'UPDATE topics SET title = $2, body = $3, is_pending = $4, updated_at = now() WHERE id = $1 AND is_deleted = false',
       [topicId, title.value, body.value, pending]
     );
+    if (pending) void notify(`[luntan] 帖子编辑后待审核 #${topicId}：《${title.value}》`);
     return ok({ pending });
   } catch (e) {
     console.error('[api/topics PATCH]', e);

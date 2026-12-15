@@ -8,8 +8,18 @@ function retrySeconds(resetAt: Date): number {
 
 function sweep() {
   if (Math.random() > 0.01) return;
-  getPool()
+  const pool = getPool();
+  pool
     .query("DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'")
+    .catch(() => {});
+  pool
+    .query("DELETE FROM pow_challenges WHERE expires_at < now() - interval '1 hour'")
+    .catch(() => {});
+  pool
+    .query("UPDATE topics SET author_ip = NULL WHERE author_ip IS NOT NULL AND created_at < now() - interval '30 days'")
+    .catch(() => {});
+  pool
+    .query("UPDATE replies SET author_ip = NULL WHERE author_ip IS NOT NULL AND created_at < now() - interval '30 days'")
     .catch(() => {});
 }
 

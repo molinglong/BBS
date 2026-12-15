@@ -722,6 +722,195 @@ a:hover {
   margin: 0 0 14px;
 }
 
+/* Bilibili-style lightweight sub-replies (pure white, no box clutter) */
+.sub-wrap {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #eeeeee;
+}
+
+.sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sub-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.sub-avatar {
+  width: 22px;
+  height: 22px;
+  border: 1px solid #d4d4d4;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.sub-avatar.is-op {
+  border-color: var(--rule);
+}
+
+.sub-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.sub-line {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ink-body);
+  word-break: break-word;
+}
+
+.sub-author {
+  font-weight: 700;
+  color: var(--ink);
+  margin-right: 4px;
+}
+
+.sub-op-badge {
+  margin-right: 4px;
+  vertical-align: 1px;
+}
+
+.sub-reply-to {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin: 0 3px 0 2px;
+}
+
+.sub-body-text {
+  white-space: pre-wrap;
+}
+
+.sub-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.sub-meta-btn {
+  font-size: 11.5px;
+}
+
+.sub-more {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sub-more-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.sub-more-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sub-more-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sub-pager {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.sub-pager-nums {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sub-page-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-family: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sub-page-btn:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.sub-page-btn.is-current {
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.sub-page-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sub-page-ellipsis {
+  color: var(--muted);
+}
+
+.sub-notice {
+  margin: 10px 0 0;
+}
+
+.sub-editor {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #e0e0e0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sub-editor-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.sub-user-input {
+  max-width: 120px;
+  padding: 7px 9px !important;
+  font-size: 13px !important;
+}
+
+.sub-text-input {
+  flex: 1;
+  padding: 7px 10px !important;
+  font-size: 13px !important;
+}
+
 /* =========================================================
    Forms (Strict 160px + 1fr label alignment)
    ========================================================= */
@@ -1181,6 +1370,14 @@ textarea:focus {
   .tb-content-col {
     padding: 16px;
     min-height: 0;
+  }
+
+  .sub-editor-row {
+    flex-direction: column;
+  }
+
+  .sub-user-input {
+    max-width: 100%;
   }
 
   .admin-row {

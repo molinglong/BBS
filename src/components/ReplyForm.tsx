@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { solvePow } from '@/lib/powClient';
 
 const REPLIES_PER_PAGE = 20;
 
@@ -28,6 +29,11 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
     setNotice('');
     setSubmitting(true);
     try {
+      const pow = await solvePow().catch(() => null);
+      if (!pow) {
+        setError('人机验证失败，请重试');
+        return;
+      }
       const res = await fetch(`/api/topics/${topicId}/replies`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -36,6 +42,7 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
           body,
           hp,
           elapsedMs: Date.now() - startedAt.current,
+          pow,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -51,7 +58,7 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
         router.refresh();
         return;
       }
-      const lastPage = Math.max(1, Math.ceil((Number(data.replyCount) || 0) / REPLIES_PER_PAGE));
+      const lastPage = Math.max(1, Math.ceil((Number(data.topReplyCount ?? data.replyCount) || 0) / REPLIES_PER_PAGE));
       router.push(`/t/${topicId}?page=${lastPage}#reply-${data.id}`);
       router.refresh();
     } catch {
@@ -83,9 +90,15 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
             id="rf-body"
             value={body}
             onChange={(e) => setBody(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
             maxLength={5000}
             rows={4}
-            placeholder="写下你的回复……（最多 5000 字）"
+            placeholder="写下你的回复……（Ctrl+Enter 发送）"
             aria-label="回复内容"
             required
           />
