@@ -7,6 +7,13 @@ for (const line of fs.readFileSync(ENV_FILE, 'utf8').split(/\r?\n/)) {
   if (m) env[m[1]] = m[2];
 }
 const BASE = process.env.SMOKE_BASE || 'http://127.0.0.1:3458';
+const RUN = 'smk' + Math.random().toString(36).slice(2, 8);
+const TITLE = `生产冒烟测试帖-${RUN}`;
+const REPLY = `生产冒烟回复-${RUN}`;
+const SENS_REPLY = `敏感回复 0000-qq.cn ${RUN}`;
+console.log(`SMOKE_MARKER=${RUN}`);
+console.log(`SMOKE_CLEANUP_SQL=DELETE FROM topics WHERE title = '${TITLE}'; DELETE FROM replies WHERE body LIKE '%${RUN}%';`);
+
 let pass = 0;
 let failed = 0;
 function check(name, cond, extra = '') {
@@ -84,14 +91,14 @@ check('honeypot 400', r.status === 400);
 
 r = await api('/api/topics', {
   method: 'POST',
-  body: { categoryId: 1, authorName: '生产冒烟', title: '生产冒烟测试帖', body: '正文内容' },
+  body: { categoryId: 1, authorName: `冒烟测试员-${RUN}`, title: TITLE, body: `正文内容 ${RUN}` },
 });
 check('create topic 201', r.status === 201 && r.data?.id, JSON.stringify(r.data));
 const topicId = r.data?.id;
 const authorTopicToken = r.data?.editToken;
-check('topic page shows content', (await page(`/t/${topicId}`)).text.includes('生产冒烟测试帖'));
+check('topic page shows content', (await page(`/t/${topicId}`)).text.includes(TITLE));
 
-r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: '冒烟乙', body: '生产冒烟回复' } });
+r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: `冒烟乙-${RUN}`, body: REPLY } });
 check('reply 201 count=1', r.status === 201 && r.data?.replyCount === 1);
 const replyId = r.data?.id;
 const authorReplyToken = r.data?.editToken;
@@ -110,7 +117,7 @@ check('admin login 200', r.status === 200 && !!adminCookie);
 if (BASE.startsWith('https://')) {
   check('admin cookie has Secure flag', /;\s*Secure/i.test(rawCookieFrom(r.res, 'luntan_admin')), rawCookieFrom(r.res, 'luntan_admin'));
 }
-check('admin page lists topic', (await page('/admin', adminCookie)).text.includes('生产冒烟测试帖'));
+check('admin page lists topic', (await page('/admin', adminCookie)).text.includes(TITLE));
 
 r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { action: 'lock' }, cookie: adminCookie });
 check('admin lock 200', r.status === 200);
@@ -120,15 +127,15 @@ r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { action: 'unlo
 check('admin unlock 200', r.status === 200);
 
 // lexicon pending flow
-r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { editToken: authorTopicToken, title: '生产冒烟测试帖', body: '编辑含 0000-qq.cn' } });
+r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { editToken: authorTopicToken, title: TITLE, body: `编辑含 0000-qq.cn ${RUN}` } });
 check('sensitive edit returns pending', r.status === 200 && r.data?.pending === true, JSON.stringify(r.data));
 check('pending topic hidden from visitors', (await page(`/t/${topicId}`)).text.includes('正在审核中'));
 check('admin pending queue lists topic', (await page('/admin', adminCookie)).text.includes('待审帖'));
 r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { action: 'approve' }, cookie: adminCookie });
 check('admin approve topic 200', r.status === 200);
-check('approved topic visible again', (await page(`/t/${topicId}`)).text.includes('编辑含 0000-qq.cn'));
+check('approved topic visible again', (await page(`/t/${topicId}`)).text.includes(`编辑含 0000-qq.cn`));
 
-r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: '乙', body: '敏感回复 0000-qq.cn' } });
+r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: `乙-${RUN}`, body: SENS_REPLY } });
 check('sensitive reply pending', r.status === 201 && r.data?.pending === true, JSON.stringify(r.data));
 const pendingReply = r.data?.id;
 r = await api(`/api/replies/${pendingReply}`, { method: 'PATCH', body: { action: 'approve' }, cookie: adminCookie });

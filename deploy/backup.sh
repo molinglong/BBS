@@ -11,5 +11,5 @@ if [ "$(stat -c%s "$TMP")" -lt 200 ]; then
   exit 1
 fi
 mv "$TMP" "$OUT"
-ls -1t /opt/luntan-backups/luntan-*.sql.gz 2>/dev/null | tail -n +8 | xargs -r rm -f
+ls -1t /opt/luntan-backups/luntan-*.sql.gz 2>/dev/null | tail -n +29 | xargs -r rm -f
 echo "[$(date '+%F %T')] backup ok ${OUT} ($(du -k "$OUT" | cut -f1) KB)"
