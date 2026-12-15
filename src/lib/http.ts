@@ -23,3 +23,15 @@ export function clientIp(req: NextRequest): string {
   if (xff) return xff.split(',')[0].trim();
   return req.headers.get('x-real-ip') ?? 'local';
 }
+
+export function sameOrigin(req: NextRequest): boolean {
+  const origin = req.headers.get('origin');
+  if (!origin) return true;
+  try {
+    const o = new URL(origin);
+    const host = req.headers.get('host');
+    return !!host && o.host.toLowerCase() === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}

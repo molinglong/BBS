@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getPool } from '@/db';
-import { ok, fail, readJson, clientIp } from '@/lib/http';
+import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { rateLimit } from '@/lib/rateLimit';
 import {
   ADMIN_COOKIE,
@@ -30,6 +30,8 @@ type TopicAuthRow = {
 };
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  if (!sameOrigin(req)) return fail(403, '请求来源不合法');
+
   const { id: idRaw } = await ctx.params;
   const topicId = validateId(idRaw);
   if (!topicId) return fail(404, '帖子不存在');

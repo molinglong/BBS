@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import type { PoolClient } from 'pg';
 import { getPool } from '@/db';
-import { ok, fail, readJson, clientIp } from '@/lib/http';
+import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { rateLimit } from '@/lib/rateLimit';
 import {
   ADMIN_COOKIE,
@@ -56,6 +56,8 @@ async function softDeleteReply(client: PoolClient, replyId: number): Promise<boo
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  if (!sameOrigin(req)) return fail(403, '请求来源不合法');
+
   const { id: idRaw } = await ctx.params;
   const replyId = validateId(idRaw);
   if (!replyId) return fail(404, '回复不存在');

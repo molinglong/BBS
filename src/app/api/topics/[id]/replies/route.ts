@@ -1,14 +1,17 @@
 import { NextRequest } from 'next/server';
 import { getPool } from '@/db';
-import { ok, fail, readJson, clientIp } from '@/lib/http';
+import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { rateLimit } from '@/lib/rateLimit';
 import { generateEditToken, hashToken } from '@/lib/auth';
+import { ensurePass, withPassCookie } from '@/lib/pass';
 import { validateId, validateUsername, validateBody } from '@/lib/validate';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  if (!sameOrigin(req)) return fail(403, '请求来源不合法');
+
   const { id: idRaw } = await ctx.params;
   const topicId = validateId(idRaw);
   if (!topicId) return fail(404, '帖子不存在');
@@ -18,6 +21,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const data = await readJson(req);
   if (!data) return fail(400, '请求格式错误');
+
+  const pass = ensurePass(req, data);
+  if (!pass.ok) return pass.res;
 
   const username = validateUsername(data.authorName);
   if (!username.ok) return fail(400, username.error);
@@ -54,7 +60,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       [topicId]
     );
     await client.query('COMMIT');
-    return ok({ id: Number(r.rows[0].id), editToken, replyCount: u.rows[0].reply_count }, 201);
+    return withPassCookie(
+      ok({ id: Number(r.rows[0].id), editToken, replyCount: u.rows[0].reply_count }, 201),
+      pass.setCookie
+    );
   } catch (e) {
     try {
       await client.query('ROLLBACK');

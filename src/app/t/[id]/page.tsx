@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { getPool } from '@/db';
-import { ADMIN_COOKIE, isAdminCookie } from '@/lib/auth';
+import { ADMIN_COOKIE, PASS_COOKIE, isAdminCookie, isPassCookie } from '@/lib/auth';
 import { validateId } from '@/lib/validate';
 import { formatTime, wasEdited } from '@/lib/format';
 import Pagination from '@/components/Pagination';
@@ -65,6 +65,7 @@ export default async function TopicPage({
 
   const cookieStore = await cookies();
   const isAdmin = isAdminCookie(cookieStore.get(ADMIN_COOKIE)?.value);
+  const needsPasscode = !isPassCookie(cookieStore.get(PASS_COOKIE)?.value);
   if (topic.is_deleted && !isAdmin) notFound();
 
   await pool.query('UPDATE topics SET view_count = view_count + 1 WHERE id = $1', [topicId]);
@@ -154,7 +155,7 @@ export default async function TopicPage({
       ) : topic.is_deleted ? (
         <div className="notice">帖子已删除，不能再回复。</div>
       ) : (
-        <ReplyForm topicId={topicId} />
+        <ReplyForm topicId={topicId} needsPasscode={needsPasscode} />
       )}
     </>
   );

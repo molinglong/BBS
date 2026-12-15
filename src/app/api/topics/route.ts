@@ -1,19 +1,25 @@
 import { NextRequest } from 'next/server';
 import { getPool } from '@/db';
-import { ok, fail, readJson, clientIp } from '@/lib/http';
+import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { rateLimit } from '@/lib/rateLimit';
 import { generateEditToken, hashToken } from '@/lib/auth';
+import { ensurePass, withPassCookie } from '@/lib/pass';
 import { validateId, validateUsername, validateTitle, validateBody } from '@/lib/validate';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  if (!sameOrigin(req)) return fail(403, '请求来源不合法');
+
   const rl = rateLimit(`topic:${clientIp(req)}`, 30, 10 * 60_000);
   if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
 
   const data = await readJson(req);
   if (!data) return fail(400, '请求格式错误');
+
+  const pass = ensurePass(req, data);
+  if (!pass.ok) return pass.res;
 
   const categoryId = validateId(data.categoryId);
   if (!categoryId) return fail(400, '请选择板块');
@@ -36,7 +42,7 @@ export async function POST(req: NextRequest) {
        RETURNING id`,
       [categoryId, title.value, body.value, username.value, hashToken(editToken)]
     );
-    return ok({ id: Number(r.rows[0].id), editToken }, 201);
+    return withPassCookie(ok({ id: Number(r.rows[0].id), editToken }, 201), pass.setCookie);
   } catch (e) {
     console.error('[api/topics POST]', e);
     return fail(500, '服务器出错了，请稍后再试');

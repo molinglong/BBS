@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { fail, readJson, clientIp } from '@/lib/http';
+import { fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { rateLimit } from '@/lib/rateLimit';
 import { ADMIN_COOKIE, createAdminCookieValue, verifyAdminPassword } from '@/lib/auth';
 
@@ -7,6 +7,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  if (!sameOrigin(req)) return fail(403, '请求来源不合法');
+
   const rl = rateLimit(`adminlogin:${clientIp(req)}`, 10, 10 * 60_000);
   if (!rl.ok) return fail(429, `尝试过于频繁，请 ${rl.retryAfterSec} 秒后再试`);
 
