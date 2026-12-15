@@ -1,0 +1,69 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { getPool } from '@/db';
+import TopicList, { type TopicRow } from '@/components/TopicList';
+import Pagination from '@/components/Pagination';
+
+export const dynamic = 'force-dynamic';
+
+const PAGE_SIZE = 20;
+
+type Category = { id: number; slug: string; name: string; topic_count: number };
+
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const sp = await searchParams;
+  const page = Math.max(1, parseInt(sp.page ?? '1', 10) || 1);
+  if (page > 10000) notFound();
+
+  const pool = getPool();
+  const [catsRes, topicsRes, countRes] = await Promise.all([
+    pool.query<Category>(
+      `SELECT c.id, c.slug, c.name,
+              (SELECT count(*)::int FROM topics t WHERE t.category_id = c.id AND NOT t.is_deleted) AS topic_count
+       FROM categories c
+       ORDER BY c.sort_order, c.id`
+    ),
+    pool.query<TopicRow>(
+      `SELECT t.id, t.title, t.author_name, t.reply_count, t.view_count, t.is_pinned, t.is_locked, t.last_reply_at,
+              c.name AS category_name, c.slug AS category_slug
+       FROM topics t JOIN categories c ON c.id = t.category_id
+       WHERE NOT t.is_deleted
+       ORDER BY t.is_pinned DESC, t.last_reply_at DESC
+       LIMIT $1 OFFSET $2`,
+      [PAGE_SIZE, (page - 1) * PAGE_SIZE]
+    ),
+    pool.query<{ n: number }>('SELECT count(*)::int AS n FROM topics WHERE NOT is_deleted'),
+  ]);
+
+  const total = countRes.rows[0].n;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (page > totalPages) notFound();
+
+  return (
+    <>
+      <section className="boards">
+        {catsRes.rows.map((c) => (
+          <Link key={c.id} href={`/c/${c.slug}`} className="board-card">
+            <span className="board-name">{c.name}</span>
+            <span className="board-count">{c.topic_count} 帖</span>
+          </Link>
+        ))}
+      </section>
+
+      <section>
+        <div className="section-head">
+          <h2 className="section-title">最新帖子</h2>
+          <Link href="/new" className="btn btn-primary btn-small">
+            发新帖
+          </Link>
+        </div>
+        <TopicList topics={topicsRes.rows} />
+        <Pagination basePath="/" page={page} totalPages={totalPages} />
+      </section>
+    </>
+  );
+}

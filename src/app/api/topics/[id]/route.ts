@@ -1,0 +1,92 @@
+import { NextRequest } from 'next/server';
+import { getPool } from '@/db';
+import { ok, fail, readJson, clientIp } from '@/lib/http';
+import { rateLimit } from '@/lib/rateLimit';
+import {
+  ADMIN_COOKIE,
+  EDIT_WINDOW_MS,
+  isAdminCookie,
+  tokensMatch,
+} from '@/lib/auth';
+import { validateId, validateTitle, validateBody } from '@/lib/validate';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const ADMIN_ACTIONS: Record<string, string> = {
+  pin: 'UPDATE topics SET is_pinned = true WHERE id = $1',
+  unpin: 'UPDATE topics SET is_pinned = false WHERE id = $1',
+  lock: 'UPDATE topics SET is_locked = true WHERE id = $1',
+  unlock: 'UPDATE topics SET is_locked = false WHERE id = $1',
+  delete: 'UPDATE topics SET is_deleted = true WHERE id = $1',
+  restore: 'UPDATE topics SET is_deleted = false WHERE id = $1',
+};
+
+type TopicAuthRow = {
+  id: string;
+  edit_token_hash: string;
+  created_at: Date;
+  is_deleted: boolean;
+};
+
+export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const { id: idRaw } = await ctx.params;
+  const topicId = validateId(idRaw);
+  if (!topicId) return fail(404, '帖子不存在');
+
+  const data = await readJson(req);
+  if (!data) return fail(400, '请求格式错误');
+
+  const action = typeof data.action === 'string' ? data.action : null;
+  const isAdmin = isAdminCookie(req.cookies.get(ADMIN_COOKIE)?.value);
+  const pool = getPool();
+
+  if (isAdmin && action && action in ADMIN_ACTIONS) {
+    try {
+      const r = await pool.query(ADMIN_ACTIONS[action], [topicId]);
+      if (r.rowCount === 0) return fail(404, '帖子不存在');
+      return ok();
+    } catch (e) {
+      console.error('[api/topics PATCH admin]', e);
+      return fail(500, '服务器出错了，请稍后再试');
+    }
+  }
+
+  const rl = rateLimit(`edittopic:${clientIp(req)}`, 120, 10 * 60_000);
+  if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
+
+  const editToken = typeof data.editToken === 'string' ? data.editToken : '';
+  if (!editToken) return fail(403, '没有权限');
+
+  try {
+    const r = await pool.query<TopicAuthRow>(
+      'SELECT id, edit_token_hash, created_at, is_deleted FROM topics WHERE id = $1',
+      [topicId]
+    );
+    if (r.rowCount === 0 || r.rows[0].is_deleted) return fail(404, '帖子不存在');
+    const row = r.rows[0];
+    if (!tokensMatch(editToken, row.edit_token_hash)) return fail(403, '没有权限');
+    if (Date.now() - new Date(row.created_at).getTime() > EDIT_WINDOW_MS) {
+      return fail(403, '已超过 15 分钟，不能再修改或删除');
+    }
+
+    if (action === 'delete') {
+      await pool.query('UPDATE topics SET is_deleted = true WHERE id = $1', [topicId]);
+      return ok();
+    }
+
+    const title = validateTitle(data.title);
+    if (!title.ok) return fail(400, title.error);
+    const body = validateBody(data.body, 10000, '内容');
+    if (!body.ok) return fail(400, body.error);
+
+    await pool.query(
+      'UPDATE topics SET title = $2, body = $3, updated_at = now() WHERE id = $1 AND is_deleted = false',
+      [topicId, title.value, body.value]
+    );
+    return ok();
+  } catch (e) {
+    console.error('[api/topics PATCH]', e);
+    return fail(500, '服务器出错了，请稍后再试');
+  }
+}

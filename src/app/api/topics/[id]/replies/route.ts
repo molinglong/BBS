@@ -1,0 +1,67 @@
+import { NextRequest } from 'next/server';
+import { getPool } from '@/db';
+import { ok, fail, readJson, clientIp } from '@/lib/http';
+import { rateLimit } from '@/lib/rateLimit';
+import { generateEditToken, hashToken } from '@/lib/auth';
+import { validateId, validateUsername, validateBody } from '@/lib/validate';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const { id: idRaw } = await ctx.params;
+  const topicId = validateId(idRaw);
+  if (!topicId) return fail(404, '帖子不存在');
+
+  const rl = rateLimit(`reply:${clientIp(req)}`, 120, 10 * 60_000);
+  if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
+
+  const data = await readJson(req);
+  if (!data) return fail(400, '请求格式错误');
+
+  const username = validateUsername(data.authorName);
+  if (!username.ok) return fail(400, username.error);
+  const body = validateBody(data.body, 5000, '回复内容');
+  if (!body.ok) return fail(400, body.error);
+
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const t = await client.query<{ id: string; is_locked: boolean; is_deleted: boolean }>(
+      'SELECT id, is_locked, is_deleted FROM topics WHERE id = $1 FOR UPDATE',
+      [topicId]
+    );
+    if (t.rowCount === 0 || t.rows[0].is_deleted) {
+      await client.query('ROLLBACK');
+      return fail(404, '帖子不存在');
+    }
+    if (t.rows[0].is_locked) {
+      await client.query('ROLLBACK');
+      return fail(403, '帖子已锁定，不能回复');
+    }
+
+    const editToken = generateEditToken();
+    const r = await client.query<{ id: string }>(
+      `INSERT INTO replies (topic_id, body, author_name, edit_token_hash)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id`,
+      [topicId, body.value, username.value, hashToken(editToken)]
+    );
+    const u = await client.query<{ reply_count: number }>(
+      `UPDATE topics SET reply_count = reply_count + 1, last_reply_at = now()
+       WHERE id = $1
+       RETURNING reply_count`,
+      [topicId]
+    );
+    await client.query('COMMIT');
+    return ok({ id: Number(r.rows[0].id), editToken, replyCount: u.rows[0].reply_count }, 201);
+  } catch (e) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {}
+    console.error('[api/topics replies POST]', e);
+    return fail(500, '服务器出错了，请稍后再试');
+  } finally {
+    client.release();
+  }
+}

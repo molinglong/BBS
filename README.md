@@ -1,0 +1,59 @@
+# 论坛（luntan）
+
+本机 / 局域网小圈子论坛，自行开发。v1 设计：无需注册登录，填用户名即可发帖回复。
+
+## 怎么启动
+
+1. 双击 `start-forum.bat`（会先跑数据库迁移，再以生产模式启动并进程守护，崩溃 2 秒后自动拉起）。
+2. 浏览器打开 `http://<本机局域网IP>:3457`（端口在 `.env.local` 的 `PORT` 里）。
+3. 停止服务：关闭启动窗口或 Ctrl+C。
+
+首次使用或换环境先确认：本机 PostgreSQL 已启动，且存在 `luntan` 数据库（`scripts/migrate.mjs` 只建表不建库）。
+
+## 管理后台
+
+- 地址：`/admin`
+- 口令：本机 `.env.local` 里的 `ADMIN_PASSWORD`
+- 能力：置顶/取消置顶、锁定/解锁、删除/恢复帖子；在帖子详情页可删除单条回复。
+
+## 功能规则（v1）
+
+- 发帖/回帖只需填用户名，浏览器会记住上次填写的名字。
+- 发帖后 **15 分钟内**，在同一个浏览器里可编辑或删除自己的帖子和回复（凭浏览器 localStorage 里的编辑令牌，换浏览器/清缓存即失效）。
+- 无登录 = 任何人可填写任意用户名，只适合局域网 / 可信小圈子。
+
+## 稳定性配套
+
+- **健康检查**：`GET /api/health` 返回 `{ ok: true, db: 'up' }`。
+- **日志**：`logs/forum.log`（追加写入，包含服务输出与重启记录）。
+- **进程守护**：`scripts/supervisor.mjs` 启动 Next 子进程，退出后 2 秒自动重启；60 秒内超过 10 次重启会等待 30 秒。
+- **限流**（内存计数，重启清零）：发帖 30 次 / 10 分钟，回复 120 次 / 10 分钟，管理口令尝试 10 次 / 10 分钟，编辑 120 次 / 10 分钟。
+- **备份**：双击 `backup-forum.bat`，或用 `npm run backup`。导出到 `backups/luntan-YYYYMMDD-HHMMSS.sql`，自动只保留最近 7 份。需要时用系统任务计划定时跑：
+  ```
+  schtasks /Create /SC DAILY /ST 03:00 /TN "luntan-backup" /TR "cmd /c \"C:\Users\shaoyunb\Downloads\luntan\backup-forum.bat\""
+  ```
+  （backup-forum.bat 末尾有 pause，挂计划任务前建议改用 `node scripts\backup.mjs` 直接执行。）
+- **防火墙**：只对局域网开放 3457 入站（首次运行时 Windows 可能弹出防火墙提示，勾选专用网络即可）。
+
+## 怎么改 / 错了怎么办
+
+- **改表结构**：在 `migrations/` 下新增 `002_xxx.sql`（只追加，不改旧文件）。下次启动时 supervisor 会自动执行未应用的迁移；改前先跑一次备份。
+- **回滚代码**：本目录是 git 仓库，`git checkout <上一版本>` 即可；数据库独立于其它服务，回滚代码不影响数据。
+- **数据恢复到备份**：
+  ```
+  "D:\PostgreSQL\18\bin\psql.exe" -h 127.0.0.1 -U admin -d luntan -f backups\luntan-YYYYMMDD-HHMMSS.sql
+  ```
+  恢复前先把服务停掉，并建议先 `DROP TABLE` 或建新库导入，避免重复插入冲突。
+- **出错排查**：先看 `logs/forum.log`，再访问 `/api/health` 判断数据库是否连通。
+
+## 目录
+
+```
+migrations/          数据库迁移 SQL
+scripts/             migrate / backup / supervisor
+src/app/             页面与 API 路由
+src/components/      交互组件
+src/lib/             校验、鉴权、限流、格式化
+.env.local           本机密钥与数据库连接（不入库）
+backups/ logs/       运行时产物（不入库）
+```
