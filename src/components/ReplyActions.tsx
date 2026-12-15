@@ -53,22 +53,13 @@ export default function ReplyActions(props: Props) {
   }
 
   async function onDelete() {
+    if (!props.isAdmin) return;
     if (!window.confirm('确定删除这条回复吗？')) return;
-    let payload: Record<string, unknown>;
-    if (hasToken) {
-      const token = localStorage.getItem(`luntan:edit:reply:${props.replyId}`);
-      if (!token) return;
-      payload = { action: 'delete', editToken: token };
-    } else if (props.isAdmin) {
-      payload = { action: 'delete' };
-    } else {
-      return;
-    }
-    const success = await send(payload);
+    const success = await send({ action: 'delete' });
     if (success) router.refresh();
   }
 
-  const canDelete = hasToken || props.isAdmin;
+  const canDelete = props.isAdmin;
 
   return (
     <div className="reply-actions">

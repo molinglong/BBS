@@ -69,12 +69,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const row = r.rows[0];
     if (!tokensMatch(editToken, row.edit_token_hash)) return fail(403, '没有权限');
     if (Date.now() - new Date(row.created_at).getTime() > EDIT_WINDOW_MS) {
-      return fail(403, '已超过 15 分钟，不能再修改或删除');
+      return fail(403, '已超过 15 分钟，不能再修改');
     }
 
     if (action === 'delete') {
-      await pool.query('UPDATE topics SET is_deleted = true WHERE id = $1', [topicId]);
-      return ok();
+      return fail(403, '仅管理员可删除');
     }
 
     const title = validateTitle(data.title);

@@ -151,14 +151,20 @@ try {
   p = await page(`/t/${topicA}`);
   check('deleted reply hidden', !p.text.includes('这是编辑后的回复'));
 
-  // 11. author delete own reply
+  // 11. author delete forbidden (admin only)
   r = await api(`/api/topics/${topicA}/replies`, { method: 'POST', body: { authorName: '测试员丙', body: '待删除的回复' } });
   const reply2 = r.data.id;
   const reply2Token = r.data.editToken;
   r = await api(`/api/replies/${reply2}`, { method: 'PATCH', body: { action: 'delete', editToken: reply2Token } });
-  check('author delete reply 200', r.status === 200);
+  check('author delete reply 403', r.status === 403 && r.data?.error === '仅管理员可删除', JSON.stringify(r.data));
   dbRow = (await db.query('SELECT reply_count FROM topics WHERE id = $1', [topicA])).rows[0];
-  check('reply_count back to 0 after author delete', dbRow.reply_count === 0);
+  check('reply still counted after rejected delete', dbRow.reply_count === 1, JSON.stringify(dbRow));
+  p = await page(`/t/${topicA}`);
+  check('reply still visible after rejected delete', p.text.includes('待删除的回复'));
+  r = await api(`/api/replies/${reply2}`, { method: 'PATCH', body: { action: 'delete' }, cookie: adminCookie });
+  check('admin delete reply2 200', r.status === 200);
+  dbRow = (await db.query('SELECT reply_count FROM topics WHERE id = $1', [topicA])).rows[0];
+  check('reply_count back to 0 after admin delete', dbRow.reply_count === 0);
 
   // 12. edit window expiry
   r = await api(`/api/topics/${topicA}/replies`, { method: 'POST', body: { authorName: '测试员丁', body: '过期编辑测试' } });
@@ -172,9 +178,12 @@ try {
   r = await api(`/api/replies/${reply3}`, { method: 'PATCH', body: { action: 'delete' }, cookie: adminCookie });
   check('admin can delete expired reply', r.status === 200);
 
-  // 13. author delete topic & admin restore
+  // 13. author delete topic forbidden; admin delete & restore
   r = await api(`/api/topics/${topicB}`, { method: 'PATCH', body: { action: 'delete', editToken: tokenB } });
-  check('author delete topic 200', r.status === 200);
+  check('author delete topic 403', r.status === 403 && r.data?.error === '仅管理员可删除', JSON.stringify(r.data));
+  check('topic still visible after rejected delete', (await page(`/t/${topicB}`)).status === 200);
+  r = await api(`/api/topics/${topicB}`, { method: 'PATCH', body: { action: 'delete' }, cookie: adminCookie });
+  check('admin delete topic 200', r.status === 200);
   check('deleted topic 404 for visitors', (await page(`/t/${topicB}`)).status === 404);
   check('deleted topic visible to admin', (await page(`/t/${topicB}`, adminCookie)).status === 200);
   r = await api(`/api/topics/${topicB}`, { method: 'PATCH', body: { action: 'restore' }, cookie: adminCookie });

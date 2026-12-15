@@ -61,17 +61,6 @@ export default function TopicActions(props: Props) {
     }
   }
 
-  async function onAuthorDelete() {
-    if (!window.confirm('确定删除这个帖子吗？')) return;
-    const token = localStorage.getItem(`luntan:edit:topic:${props.topicId}`);
-    if (!token) return;
-    const success = await send({ action: 'delete', editToken: token });
-    if (success) {
-      if (props.redirectOnDelete) router.push('/');
-      router.refresh();
-    }
-  }
-
   async function onAdminAction(action: string) {
     if (action === 'delete' && !window.confirm('确定删除这个帖子吗？')) return;
     const success = await send({ action });
@@ -97,9 +86,6 @@ export default function TopicActions(props: Props) {
             }}
           >
             编辑
-          </button>
-          <button type="button" className="btn btn-small btn-danger" disabled={busy} onClick={onAuthorDelete}>
-            删除
           </button>
         </>
       )}

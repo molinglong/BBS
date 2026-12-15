@@ -98,18 +98,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const row = r.rows[0];
     if (!tokensMatch(editToken, row.edit_token_hash)) return fail(403, '没有权限');
     if (Date.now() - new Date(row.created_at).getTime() > EDIT_WINDOW_MS) {
-      return fail(403, '已超过 15 分钟，不能再修改或删除');
+      return fail(403, '已超过 15 分钟，不能再修改');
     }
 
     if (action === 'delete') {
-      const client = await pool.connect();
-      try {
-        const deleted = await softDeleteReply(client, replyId);
-        if (!deleted) return fail(404, '回复不存在');
-        return ok();
-      } finally {
-        client.release();
-      }
+      return fail(403, '仅管理员可删除');
     }
 
     const body = validateBody(data.body, 5000, '回复内容');

@@ -64,11 +64,19 @@ r = await api('/api/topics', {
 });
 check('create topic 201', r.status === 201 && r.data?.id, JSON.stringify(r.data));
 const topicId = r.data?.id;
+const authorTopicToken = r.data?.editToken;
 check('topic page shows content', (await page(`/t/${topicId}`)).text.includes('生产冒烟测试帖'));
 
 r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: '冒烟乙', body: '生产冒烟回复' } });
 check('reply 201 count=1', r.status === 201 && r.data?.replyCount === 1);
 const replyId = r.data?.id;
+const authorReplyToken = r.data?.editToken;
+
+r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { action: 'delete', editToken: authorTopicToken } });
+check('author delete topic 403', r.status === 403 && r.data?.error === '仅管理员可删除', JSON.stringify(r.data));
+r = await api(`/api/replies/${replyId}`, { method: 'PATCH', body: { action: 'delete', editToken: authorReplyToken } });
+check('author delete reply 403', r.status === 403 && r.data?.error === '仅管理员可删除', JSON.stringify(r.data));
+check('topic still visible after rejected delete', (await page(`/t/${topicId}`)).status === 200);
 
 r = await api('/api/admin/login', { method: 'POST', body: { password: 'wrong' } });
 check('admin wrong pw 401', r.status === 401);

@@ -105,7 +105,7 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
           {submitting ? '发布中…' : '发布'}
         </button>
       </div>
-      <p className="hint">v1 无需注册登录，填写用户名即可发言；发帖后 15 分钟内可凭当前浏览器编辑或删除。</p>
+      <p className="hint">v1 无需注册登录，填写用户名即可发言；发帖后 15 分钟内可凭当前浏览器编辑，删除仅管理员可操作。</p>
     </form>
   );
 }
