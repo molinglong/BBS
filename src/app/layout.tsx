@@ -3,7 +3,7 @@ import Link from 'next/link';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: '论坛',
+  title: 'BBS',
   description: '本地小圈子论坛',
 };
 
@@ -14,10 +14,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <header className="site-header">
           <div className="container header-inner">
             <Link href="/" className="brand">
-              论坛
+              BBS
             </Link>
             <nav className="nav">
-              <Link href="/">首页</Link>
+              <Link href="/" className="nav-link">
+                首页
+              </Link>
               <Link href="/new" className="btn btn-primary btn-small">
                 发新帖
               </Link>
@@ -26,8 +28,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </header>
         <main className="container main">{children}</main>
         <footer className="site-footer">
-          <div className="container">
-            本地小圈子论坛 · <Link href="/admin">管理</Link>
+          <div className="container footer-inner">
+            <span>本地小圈子论坛</span>
+            <Link href="/admin">管理</Link>
           </div>
         </footer>
       </body>

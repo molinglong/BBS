@@ -90,3 +90,15 @@ backups/ logs/       运行时产物（不入库）
 - **Docker 加固**：app 容器 `no-new-privileges`、`cap_drop: ALL`、`init: true`、非 root 用户 `app`；`node:24-alpine` 与 `postgres:18-alpine` 用 digest 钉死
 - **异地备份**：本机计划任务 `luntan-offsite-backup`（每日 12:30）运行 `pull-offsite-backup.bat` → `scripts/pull-offsite-backup.mjs` 从 VPS 拉最新 `.sql.gz` 到本机 `backups-offsite/`，保留 7 份，日志 `logs/pull-offsite.log`。删除任务：`schtasks /Delete /TN "luntan-offsite-backup" /F`
 - **迁移**：`migrations/002_security.sql`（`rate_limits`、`admin_audit`）
+
+## 敏感词审核（Sensitive-lexicon）
+
+- **词库来源**：https://github.com/konsheng/Sensitive-lexicon （MIT，许可见 `lexicon/LICENSE`）。18 个 txt 放在 `lexicon/files/`（ASCII 文件名），`lexicon/manifest.json` 声明每个来源的标签与默认启用状态
+- **导入**：`scripts/import-lexicon.mjs` 读 manifest+文件，按内容 hash 判断是否重导（`lexicon_meta`），写入 `sensitive_sources` / `sensitive_words` / `sensitive_custom_words`；容器/本地 supervisor 启动时自动执行
+- **默认启用（核心 7 个，约 1.7 万词，其中 1.46 万是非法网址）**：色情类型、色情词库、暴恐词库、涉枪涉爆、反动词库、政治类型、非法网址
+- **已导入但默认关闭**（误杀高，可在 `/admin` 一键启用）：广告类型、COVID-19、GFW补充、民生词库、网易前端过滤、补充词库、贪腐词库、其他词库、零时-Tencent、微信输入法、新思想启蒙
+- **命中处理**：用户名命中 → 直接拒绝（"该用户名不可用，请换一个"）；帖子/回复/编辑命中 → 标 `is_pending`，公开列表/详情/待审回复不显示、不计入回复数，提交者看到"审核中/已提交审核"；管理员在 `/admin`「待审核」区通过或删除（通过回复时才计入 `reply_count` 与 `last_reply_at`）
+- **匹配**：NFKC + 小写 + 去零宽字符 + 去空白/标点后做 Aho-Corasick 匹配（防 `0000 qq cn` 类拆字绕过）；内存自动机缓存 60 秒，管理端改动即时失效重建；导入时过滤单字符与短于 3 的纯 ASCII 词（防英文误杀）
+- **管理端**：`/admin`「敏感词库」可看各来源词数、启用/停用来源、增删自定义词（同样触发待审）；所有操作写入 `admin_audit`
+- **词库更新**：替换 `lexicon/files` 与 `manifest.json` 后跑 `node scripts/import-lexicon.mjs`（或重建容器自动检测 hash）；来源 `enabled` 状态只在首次插入时取 manifest，之后以管理端开关为准
+- **迁移**：`migrations/003_lexicon.sql`（`is_pending` 列、词库相关表）

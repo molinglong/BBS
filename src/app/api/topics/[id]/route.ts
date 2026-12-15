@@ -3,6 +3,7 @@ import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { dbRateLimit } from '@/lib/dbLimit';
 import { logAdminAudit } from '@/lib/audit';
+import { hasSensitiveText } from '@/lib/lexicon';
 import {
   ADMIN_COOKIE,
   EDIT_WINDOW_MS,
@@ -21,6 +22,7 @@ const ADMIN_ACTIONS: Record<string, string> = {
   unlock: 'UPDATE topics SET is_locked = false WHERE id = $1',
   delete: 'UPDATE topics SET is_deleted = true WHERE id = $1',
   restore: 'UPDATE topics SET is_deleted = false WHERE id = $1',
+  approve: 'UPDATE topics SET is_pending = false WHERE id = $1',
 };
 
 type TopicAuthRow = {
@@ -84,11 +86,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const body = validateBody(data.body, 10000, '内容');
     if (!body.ok) return fail(400, body.error);
 
+    const pending = await hasSensitiveText(`${title.value}\n${body.value}`);
     await pool.query(
-      'UPDATE topics SET title = $2, body = $3, updated_at = now() WHERE id = $1 AND is_deleted = false',
-      [topicId, title.value, body.value]
+      'UPDATE topics SET title = $2, body = $3, is_pending = $4, updated_at = now() WHERE id = $1 AND is_deleted = false',
+      [topicId, title.value, body.value, pending]
     );
-    return ok();
+    return ok({ pending });
   } catch (e) {
     console.error('[api/topics PATCH]', e);
     return fail(500, '服务器出错了，请稍后再试');

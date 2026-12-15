@@ -19,6 +19,11 @@ if (mig.status !== 0) {
   log('migration failed, exiting');
   process.exit(1);
 }
+const lexImp = spawnSync(process.execPath, [path.join(root, 'scripts', 'import-lexicon.mjs')], { stdio: 'inherit' });
+if (lexImp.status !== 0) {
+  log('lexicon import failed, exiting');
+  process.exit(1);
+}
 
 const port = process.env.PORT || '3457';
 const nextBin = path.join(root, 'node_modules', 'next', 'dist', 'bin', 'next');

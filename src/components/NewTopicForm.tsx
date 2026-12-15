@@ -57,69 +57,93 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
   }
 
   return (
-    <form className="form card" onSubmit={onSubmit}>
-      <div className="field">
-        <label htmlFor="nt-username">用户名</label>
-        <input
-          id="nt-username"
-          type="text"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          maxLength={20}
-          placeholder="随便起个名字，浏览器会记住"
-          autoComplete="off"
-          required
-        />
-      </div>
-      <div className="field">
+    <form className="form-grid" onSubmit={onSubmit}>
+      <div className="form-row">
         <label htmlFor="nt-category">板块</label>
-        <select
-          id="nt-category"
-          value={categoryId}
-          onChange={(e) => setCategoryId(Number(e.target.value))}
-        >
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+        <div className="form-control-narrow">
+          <select
+            id="nt-category"
+            value={categoryId}
+            onChange={(e) => setCategoryId(Number(e.target.value))}
+          >
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
-      <div className="field">
+
+      <div className="form-row">
+        <label htmlFor="nt-username">用户名</label>
+        <div className="form-control-narrow">
+          <input
+            id="nt-username"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            maxLength={20}
+            placeholder="随便起个名字，浏览器会记住"
+            autoComplete="off"
+            required
+          />
+        </div>
+      </div>
+
+      <div className="form-row">
         <label htmlFor="nt-title">标题</label>
-        <input
-          id="nt-title"
-          type="text"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          maxLength={80}
-          placeholder="2-80 个字"
-          required
-        />
+        <div>
+          <input
+            id="nt-title"
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={80}
+            placeholder="2-80 个字"
+            required
+          />
+        </div>
       </div>
-      <div className="field">
+
+      <div className="form-row">
         <label htmlFor="nt-body">内容</label>
-        <textarea
-          id="nt-body"
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          maxLength={10000}
-          rows={10}
-          placeholder="写点什么……（最多 10000 字）"
-          required
-        />
+        <div>
+          <textarea
+            id="nt-body"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            maxLength={10000}
+            rows={10}
+            placeholder="写点什么……（最多 10000 字）"
+            required
+          />
+        </div>
       </div>
+
       <div className="hp-field" aria-hidden="true">
         <label htmlFor="nt-hp">网站</label>
         <input id="nt-hp" type="text" name="website" value={hp} onChange={(e) => setHp(e.target.value)} tabIndex={-1} autoComplete="off" />
       </div>
-      {error && <p className="form-error">{error}</p>}
-      <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
-          {submitting ? '发布中…' : '发布'}
-        </button>
+
+      {error && (
+        <div className="form-row">
+          <div />
+          <p className="form-error">{error}</p>
+        </div>
+      )}
+
+      <div className="form-row">
+        <div />
+        <div className="reply-form-fields">
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? '发布中…' : '发布帖子'}
+            </button>
+          </div>
+          <p className="hint">无需注册登录，填写用户名即可发言；发帖后 15 分钟内可凭当前浏览器编辑，删除仅管理员可操作。</p>
+        </div>
       </div>
-      <p className="hint">v1 无需注册登录，填写用户名即可发言；发帖后 15 分钟内可凭当前浏览器编辑，删除仅管理员可操作。</p>
     </form>
   );
 }

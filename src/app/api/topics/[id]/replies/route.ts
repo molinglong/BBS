@@ -3,6 +3,7 @@ import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { generateEditToken, hashToken } from '@/lib/auth';
 import { dbRateLimit } from '@/lib/dbLimit';
+import { hasSensitiveText } from '@/lib/lexicon';
 import { validateId, validateUsername, validateBody, checkBotSignals } from '@/lib/validate';
 
 export const runtime = 'nodejs';
@@ -37,11 +38,20 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const body = validateBody(data.body, 5000, '回复内容');
   if (!body.ok) return fail(400, body.error);
 
+  let pending = false;
+  try {
+    if (await hasSensitiveText(username.value)) return fail(400, '该用户名不可用，请换一个');
+    pending = await hasSensitiveText(body.value);
+  } catch (e) {
+    console.error('[api/topics replies POST lexicon]', e);
+    return fail(500, '服务器出错了，请稍后再试');
+  }
+
   const client = await getPool().connect();
   try {
     await client.query('BEGIN');
-    const t = await client.query<{ id: string; is_locked: boolean; is_deleted: boolean }>(
-      'SELECT id, is_locked, is_deleted FROM topics WHERE id = $1 FOR UPDATE',
+    const t = await client.query<{ id: string; is_locked: boolean; is_deleted: boolean; reply_count: number }>(
+      'SELECT id, is_locked, is_deleted, reply_count FROM topics WHERE id = $1 FOR UPDATE',
       [topicId]
     );
     if (t.rowCount === 0 || t.rows[0].is_deleted) {
@@ -55,19 +65,23 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     const editToken = generateEditToken();
     const r = await client.query<{ id: string }>(
-      `INSERT INTO replies (topic_id, body, author_name, edit_token_hash)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO replies (topic_id, body, author_name, edit_token_hash, is_pending)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING id`,
-      [topicId, body.value, username.value, hashToken(editToken)]
+      [topicId, body.value, username.value, hashToken(editToken), pending]
     );
-    const u = await client.query<{ reply_count: number }>(
-      `UPDATE topics SET reply_count = reply_count + 1, last_reply_at = now()
-       WHERE id = $1
-       RETURNING reply_count`,
-      [topicId]
-    );
+    let replyCount = t.rows[0].reply_count;
+    if (!pending) {
+      const u = await client.query<{ reply_count: number }>(
+        `UPDATE topics SET reply_count = reply_count + 1, last_reply_at = now()
+         WHERE id = $1
+         RETURNING reply_count`,
+        [topicId]
+      );
+      replyCount = u.rows[0].reply_count;
+    }
     await client.query('COMMIT');
-    return ok({ id: Number(r.rows[0].id), editToken, replyCount: u.rows[0].reply_count }, 201);
+    return ok({ id: Number(r.rows[0].id), editToken, replyCount, pending }, 201);
   } catch (e) {
     try {
       await client.query('ROLLBACK');

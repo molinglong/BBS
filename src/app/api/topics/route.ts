@@ -3,6 +3,7 @@ import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { generateEditToken, hashToken } from '@/lib/auth';
 import { dbRateLimit, peekCooldown, setCooldown } from '@/lib/dbLimit';
+import { hasSensitiveText } from '@/lib/lexicon';
 import { validateId, validateUsername, validateTitle, validateBody, checkBotSignals } from '@/lib/validate';
 
 export const runtime = 'nodejs';
@@ -41,19 +42,22 @@ export async function POST(req: NextRequest) {
 
   const pool = getPool();
   try {
+    if (await hasSensitiveText(username.value)) return fail(400, '该用户名不可用，请换一个');
+    const pending = await hasSensitiveText(`${title.value}\n${body.value}`);
+
     const cat = await pool.query('SELECT id FROM categories WHERE id = $1', [categoryId]);
     if (cat.rowCount === 0) return fail(400, '板块不存在');
 
     const editToken = generateEditToken();
     const r = await pool.query<{ id: string }>(
-      `INSERT INTO topics (category_id, title, body, author_name, edit_token_hash)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO topics (category_id, title, body, author_name, edit_token_hash, is_pending)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING id`,
-      [categoryId, title.value, body.value, username.value, hashToken(editToken)]
+      [categoryId, title.value, body.value, username.value, hashToken(editToken), pending]
     );
     const seen = await dbRateLimit(`seen:topic:${ip}`, 1, 7 * 24 * 60 * 60_000);
     await setCooldown(`cd:topic:${ip}`, seen.count === 1 ? 30_000 : 15_000);
-    return ok({ id: Number(r.rows[0].id), editToken }, 201);
+    return ok({ id: Number(r.rows[0].id), editToken, pending }, 201);
   } catch (e) {
     console.error('[api/topics POST]', e);
     return fail(500, '服务器出错了，请稍后再试');

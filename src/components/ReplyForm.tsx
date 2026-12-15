@@ -11,6 +11,7 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
   const [body, setBody] = useState('');
   const [hp, setHp] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const startedAt = useRef(0);
 
@@ -24,6 +25,7 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
     e.preventDefault();
     if (submitting) return;
     setError('');
+    setNotice('');
     setSubmitting(true);
     try {
       const res = await fetch(`/api/topics/${topicId}/replies`, {
@@ -43,8 +45,13 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
       }
       localStorage.setItem('luntan:username', username.trim());
       localStorage.setItem(`luntan:edit:reply:${data.id}`, data.editToken);
-      const lastPage = Math.max(1, Math.ceil((Number(data.replyCount) || 0) / REPLIES_PER_PAGE));
       setBody('');
+      if (data.pending) {
+        setNotice('回复含敏感词，已提交管理员审核，通过后显示。');
+        router.refresh();
+        return;
+      }
+      const lastPage = Math.max(1, Math.ceil((Number(data.replyCount) || 0) / REPLIES_PER_PAGE));
       router.push(`/t/${topicId}?page=${lastPage}#reply-${data.id}`);
       router.refresh();
     } catch {
@@ -55,42 +62,45 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
   }
 
   return (
-    <form className="form card reply-form" onSubmit={onSubmit}>
-      <h3>回复</h3>
-      <div className="field">
-        <label htmlFor="rf-username">用户名</label>
-        <input
-          id="rf-username"
-          type="text"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          maxLength={20}
-          placeholder="随便起个名字，浏览器会记住"
-          autoComplete="off"
-          required
-        />
-      </div>
-      <div className="field">
-        <label htmlFor="rf-body">内容</label>
-        <textarea
-          id="rf-body"
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          maxLength={5000}
-          rows={5}
-          placeholder="写回复……（最多 5000 字）"
-          required
-        />
-      </div>
-      <div className="hp-field" aria-hidden="true">
-        <label htmlFor="rf-hp">网站</label>
-        <input id="rf-hp" type="text" name="website" value={hp} onChange={(e) => setHp(e.target.value)} tabIndex={-1} autoComplete="off" />
-      </div>
-      {error && <p className="form-error">{error}</p>}
-      <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
-          {submitting ? '发送中…' : '发表回复'}
-        </button>
+    <form className="detail-grid reply-form-wrap" onSubmit={onSubmit}>
+      <div className="reply-form-label">发表回复</div>
+      <div className="reply-form-fields">
+        <div className="form-control-narrow">
+          <input
+            id="rf-username"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            maxLength={20}
+            placeholder="用户名（浏览器会记住）"
+            aria-label="用户名"
+            autoComplete="off"
+            required
+          />
+        </div>
+        <div>
+          <textarea
+            id="rf-body"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            maxLength={5000}
+            rows={5}
+            placeholder="写下你的回复……（最多 5000 字）"
+            aria-label="回复内容"
+            required
+          />
+        </div>
+        <div className="hp-field" aria-hidden="true">
+          <label htmlFor="rf-hp">网站</label>
+          <input id="rf-hp" type="text" name="website" value={hp} onChange={(e) => setHp(e.target.value)} tabIndex={-1} autoComplete="off" />
+        </div>
+        {notice && <p className="notice">{notice}</p>}
+        {error && <p className="form-error">{error}</p>}
+        <div className="form-actions">
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting ? '发送中…' : '提交回复'}
+          </button>
+        </div>
       </div>
     </form>
   );

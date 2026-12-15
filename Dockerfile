@@ -17,7 +17,9 @@ RUN addgroup -S app && adduser -S app -G app
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/migrations ./migrations
+COPY --from=builder /app/lexicon ./lexicon
 COPY --from=builder /app/scripts/migrate.mjs ./scripts/migrate.mjs
+COPY --from=builder /app/scripts/import-lexicon.mjs ./scripts/import-lexicon.mjs
 COPY --from=builder /app/scripts/entrypoint.sh ./scripts/entrypoint.sh
 RUN chmod +x scripts/entrypoint.sh
 USER app

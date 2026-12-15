@@ -1,0 +1,133 @@
+{
+  "source": "https://github.com/konsheng/Sensitive-lexicon",
+  "license": "MIT",
+  "note": "enabled=true 的来源参与匹配；关闭的来源仍导入数据库，可在管理后台一键启用",
+  "sources": [
+    {
+      "id": "porn_type",
+      "file": "files/porn_type.txt",
+      "label": "色情类型",
+      "enabled": true,
+      "order": 1
+    },
+    {
+      "id": "porn",
+      "file": "files/porn.txt",
+      "label": "色情词库",
+      "enabled": true,
+      "order": 2
+    },
+    {
+      "id": "terror",
+      "file": "files/terror.txt",
+      "label": "暴恐词库",
+      "enabled": true,
+      "order": 3
+    },
+    {
+      "id": "weapons",
+      "file": "files/weapons.txt",
+      "label": "涉枪涉爆",
+      "enabled": true,
+      "order": 4
+    },
+    {
+      "id": "anti",
+      "file": "files/anti.txt",
+      "label": "反动词库",
+      "enabled": true,
+      "order": 5
+    },
+    {
+      "id": "politics",
+      "file": "files/politics.txt",
+      "label": "政治类型",
+      "enabled": true,
+      "order": 6
+    },
+    {
+      "id": "illegal_urls",
+      "file": "files/illegal_urls.txt",
+      "label": "非法网址",
+      "enabled": true,
+      "order": 7
+    },
+    {
+      "id": "ads",
+      "file": "files/ads.txt",
+      "label": "广告类型",
+      "enabled": false,
+      "order": 8
+    },
+    {
+      "id": "covid",
+      "file": "files/covid.txt",
+      "label": "COVID-19",
+      "enabled": false,
+      "order": 9
+    },
+    {
+      "id": "gfw",
+      "file": "files/gfw.txt",
+      "label": "GFW补充",
+      "enabled": false,
+      "order": 10
+    },
+    {
+      "id": "livelihood",
+      "file": "files/livelihood.txt",
+      "label": "民生词库",
+      "enabled": false,
+      "order": 11
+    },
+    {
+      "id": "netease",
+      "file": "files/netease.txt",
+      "label": "网易前端过滤",
+      "enabled": false,
+      "order": 12
+    },
+    {
+      "id": "supplementary",
+      "file": "files/supplementary.txt",
+      "label": "补充词库",
+      "enabled": false,
+      "order": 13
+    },
+    {
+      "id": "corruption",
+      "file": "files/corruption.txt",
+      "label": "贪腐词库",
+      "enabled": false,
+      "order": 14
+    },
+    {
+      "id": "other",
+      "file": "files/other.txt",
+      "label": "其他词库",
+      "enabled": false,
+      "order": 15
+    },
+    {
+      "id": "tencent",
+      "file": "files/tencent.txt",
+      "label": "零时-Tencent",
+      "enabled": false,
+      "order": 16
+    },
+    {
+      "id": "wechat_ime",
+      "file": "files/wechat_ime.txt",
+      "label": "微信输入法",
+      "enabled": false,
+      "order": 17
+    },
+    {
+      "id": "newthought",
+      "file": "files/newthought.txt",
+      "label": "新思想启蒙",
+      "enabled": false,
+      "order": 18
+    }
+  ]
+}

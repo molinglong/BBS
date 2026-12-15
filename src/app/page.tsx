@@ -23,7 +23,7 @@ export default async function HomePage({
   const [catsRes, topicsRes, countRes] = await Promise.all([
     pool.query<Category>(
       `SELECT c.id, c.slug, c.name,
-              (SELECT count(*)::int FROM topics t WHERE t.category_id = c.id AND NOT t.is_deleted) AS topic_count
+              (SELECT count(*)::int FROM topics t WHERE t.category_id = c.id AND NOT t.is_deleted AND NOT t.is_pending) AS topic_count
        FROM categories c
        ORDER BY c.sort_order, c.id`
     ),
@@ -31,12 +31,12 @@ export default async function HomePage({
       `SELECT t.id, t.title, t.author_name, t.reply_count, t.view_count, t.is_pinned, t.is_locked, t.last_reply_at,
               c.name AS category_name, c.slug AS category_slug
        FROM topics t JOIN categories c ON c.id = t.category_id
-       WHERE NOT t.is_deleted
+       WHERE NOT t.is_deleted AND NOT t.is_pending
        ORDER BY t.is_pinned DESC, t.last_reply_at DESC
        LIMIT $1 OFFSET $2`,
       [PAGE_SIZE, (page - 1) * PAGE_SIZE]
     ),
-    pool.query<{ n: number }>('SELECT count(*)::int AS n FROM topics WHERE NOT is_deleted'),
+    pool.query<{ n: number }>('SELECT count(*)::int AS n FROM topics WHERE NOT is_deleted AND NOT is_pending'),
   ]);
 
   const total = countRes.rows[0].n;
@@ -45,22 +45,20 @@ export default async function HomePage({
 
   return (
     <>
-      <section className="boards">
+      <nav className="board-tabs" aria-label="板块">
+        <Link href="/" className="board-tab is-active">
+          <span>全部</span>
+          <span className="board-tab-count">{total}</span>
+        </Link>
         {catsRes.rows.map((c) => (
-          <Link key={c.id} href={`/c/${c.slug}`} className="board-card">
-            <span className="board-name">{c.name}</span>
-            <span className="board-count">{c.topic_count} 帖</span>
+          <Link key={c.id} href={`/c/${c.slug}`} className="board-tab">
+            <span>{c.name}</span>
+            <span className="board-tab-count">{c.topic_count}</span>
           </Link>
         ))}
-      </section>
+      </nav>
 
       <section>
-        <div className="section-head">
-          <h2 className="section-title">最新帖子</h2>
-          <Link href="/new" className="btn btn-primary btn-small">
-            发新帖
-          </Link>
-        </div>
         <TopicList topics={topicsRes.rows} />
         <Pagination basePath="/" page={page} totalPages={totalPages} />
       </section>

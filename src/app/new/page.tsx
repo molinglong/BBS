@@ -11,9 +11,13 @@ export default async function NewTopicPage() {
   return (
     <>
       <div className="crumb">
-        <Link href="/">首页</Link> / <span>发新帖</span>
+        <Link href="/">首页</Link>
+        <span>/</span>
+        <span>发新帖</span>
       </div>
-      <h1 className="page-title">发新帖</h1>
+      <div className="page-head">
+        <h1 className="page-title">发新帖</h1>
+      </div>
       <NewTopicForm categories={res.rows} />
     </>
   );

@@ -10,6 +10,7 @@ type Props = {
   isAdmin: boolean;
   isPinned: boolean;
   isLocked: boolean;
+  isPending: boolean;
   redirectOnDelete?: boolean;
 };
 
@@ -73,27 +74,35 @@ export default function TopicActions(props: Props) {
   return (
     <div className="topic-actions">
       {hasToken && !editing && (
-        <>
-          <button
-            type="button"
-            className="btn btn-small"
-            disabled={busy}
-            onClick={() => {
-              setTitle(props.title);
-              setBody(props.body);
-              setError('');
-              setEditing(true);
-            }}
-          >
-            编辑
-          </button>
-        </>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          disabled={busy}
+          onClick={() => {
+            setTitle(props.title);
+            setBody(props.body);
+            setError('');
+            setEditing(true);
+          }}
+        >
+          编辑
+        </button>
       )}
       {props.isAdmin && (
         <>
+          {props.isPending && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={() => onAdminAction('approve')}
+            >
+              通过审核
+            </button>
+          )}
           <button
             type="button"
-            className="btn btn-small"
+            className="btn btn-ghost"
             disabled={busy}
             onClick={() => onAdminAction(props.isPinned ? 'unpin' : 'pin')}
           >
@@ -101,7 +110,7 @@ export default function TopicActions(props: Props) {
           </button>
           <button
             type="button"
-            className="btn btn-small"
+            className="btn btn-ghost"
             disabled={busy}
             onClick={() => onAdminAction(props.isLocked ? 'unlock' : 'lock')}
           >
@@ -109,7 +118,7 @@ export default function TopicActions(props: Props) {
           </button>
           <button
             type="button"
-            className="btn btn-small btn-danger"
+            className="btn btn-ghost btn-danger-text"
             disabled={busy}
             onClick={() => onAdminAction('delete')}
           >

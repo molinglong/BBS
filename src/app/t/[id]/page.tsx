@@ -27,6 +27,7 @@ type Topic = {
   is_pinned: boolean;
   is_locked: boolean;
   is_deleted: boolean;
+  is_pending: boolean;
   category_name: string;
   category_slug: string;
 };
@@ -54,7 +55,7 @@ export default async function TopicPage({
   const pool = getPool();
   const tRes = await pool.query<Topic>(
     `SELECT t.id, t.title, t.body, t.author_name, t.created_at, t.updated_at, t.last_reply_at,
-            t.reply_count, t.view_count, t.is_pinned, t.is_locked, t.is_deleted,
+            t.reply_count, t.view_count, t.is_pinned, t.is_locked, t.is_deleted, t.is_pending,
             c.name AS category_name, c.slug AS category_slug
      FROM topics t JOIN categories c ON c.id = t.category_id
      WHERE t.id = $1`,
@@ -67,10 +68,21 @@ export default async function TopicPage({
   const isAdmin = isAdminCookie(cookieStore.get(ADMIN_COOKIE)?.value);
   if (topic.is_deleted && !isAdmin) notFound();
 
+  if (topic.is_pending && !isAdmin) {
+    return (
+      <>
+        <div className="crumb">
+          <Link href="/">首页</Link>
+        </div>
+        <div className="notice">内容正在审核中，审核通过后可见。</div>
+      </>
+    );
+  }
+
   await pool.query('UPDATE topics SET view_count = view_count + 1 WHERE id = $1', [topicId]);
 
   const countRes = await pool.query<{ n: number }>(
-    'SELECT count(*)::int AS n FROM replies WHERE topic_id = $1 AND NOT is_deleted',
+    'SELECT count(*)::int AS n FROM replies WHERE topic_id = $1 AND NOT is_deleted AND NOT is_pending',
     [topicId]
   );
   const totalReplies = countRes.rows[0].n;
@@ -82,7 +94,7 @@ export default async function TopicPage({
   const repliesRes = await pool.query<Reply>(
     `SELECT id, author_name, body, created_at, updated_at
      FROM replies
-     WHERE topic_id = $1 AND NOT is_deleted
+     WHERE topic_id = $1 AND NOT is_deleted AND NOT is_pending
      ORDER BY created_at ASC, id ASC
      LIMIT $2 OFFSET $3`,
     [topicId, REPLIES_PER_PAGE, (curPage - 1) * REPLIES_PER_PAGE]
@@ -92,60 +104,89 @@ export default async function TopicPage({
   return (
     <>
       <div className="crumb">
-        <Link href="/">首页</Link> / <Link href={`/c/${topic.category_slug}`}>{topic.category_name}</Link>
+        <Link href="/">首页</Link>
+        <span>/</span>
+        <Link href={`/c/${topic.category_slug}`}>{topic.category_name}</Link>
       </div>
 
       {topic.is_deleted && <div className="notice notice-danger">此帖已被删除（仅管理员可见）。</div>}
+      {topic.is_pending && <div className="notice">此帖待审核（访客不可见），可点下方「通过审核」或在管理后台处理。</div>}
 
-      <article className="card post op">
-        <div className="post-head">
-          <h1 className="post-title">
-            {topic.is_pinned && <span className="badge badge-pin">置顶</span>}
-            {topic.is_locked && <span className="badge">锁定</span>}
-            {topic.title}
-          </h1>
+      <article className="op">
+        <div className="detail-grid">
+          <div className="post-aside">
+            <div className="post-author-line">
+              <span className="post-author">{topic.author_name}</span>
+              <span className="badge badge-op">楼主</span>
+            </div>
+            <div className="post-meta-stack">
+              <div>
+                {formatTime(topic.created_at)}
+                {wasEdited(topic.created_at, topic.updated_at) && <span className="edited-mark">（已编辑）</span>}
+              </div>
+              <div>
+                {topic.view_count + 1} 浏览 · {topic.reply_count} 回复
+              </div>
+            </div>
+          </div>
+
+          <div className="post-content-col">
+            <div className="post-tags">
+              {topic.is_pinned && <span className="badge badge-pin">置顶</span>}
+              {topic.is_locked && <span className="badge">锁定</span>}
+              <span>{topic.category_name}</span>
+            </div>
+            <h1 className="post-title">{topic.title}</h1>
+            <div className="post-body">{topic.body}</div>
+            <TopicActions
+              topicId={topicId}
+              title={topic.title}
+              body={topic.body}
+              isAdmin={isAdmin}
+              isPinned={topic.is_pinned}
+              isLocked={topic.is_locked}
+              isPending={topic.is_pending}
+              redirectOnDelete
+            />
+          </div>
         </div>
-        <div className="post-meta">
-          <span className="post-author">{topic.author_name}</span>
-          <span className="dot">·</span>
-          <span>{formatTime(topic.created_at)}</span>
-          {wasEdited(topic.created_at, topic.updated_at) && <span className="edited-mark">（已编辑）</span>}
-          <span className="dot">·</span>
-          <span>{topic.view_count + 1} 浏览</span>
-          <span className="dot">·</span>
-          <span>{topic.reply_count} 回复</span>
-        </div>
-        <div className="post-body">{topic.body}</div>
-        <TopicActions
-          topicId={topicId}
-          title={topic.title}
-          body={topic.body}
-          isAdmin={isAdmin}
-          isPinned={topic.is_pinned}
-          isLocked={topic.is_locked}
-          redirectOnDelete
-        />
       </article>
 
       <section className="replies">
-        <h2 className="section-title">
-          回复 <span className="section-count">{totalReplies}</span>
-        </h2>
-        {replies.length === 0 && <div className="empty">还没有回复，来抢沙发。</div>}
-        {replies.map((r, idx) => (
-          <div key={r.id} id={`reply-${r.id}`} className="card post reply">
-            <div className="post-meta">
-              <span className="post-author">{r.author_name}</span>
-              <span className="dot">·</span>
-              <span>#{((curPage - 1) * REPLIES_PER_PAGE) + idx + 1}</span>
-              <span className="dot">·</span>
-              <span>{formatTime(r.created_at)}</span>
-              {wasEdited(r.created_at, r.updated_at) && <span className="edited-mark">（已编辑）</span>}
-            </div>
-            <div className="post-body">{r.body}</div>
-            <ReplyActions replyId={Number(r.id)} body={r.body} isAdmin={isAdmin} />
+        <div className="detail-grid replies-head">
+          <div className="replies-head-title">
+            回复 <span className="section-count">{String(totalReplies).padStart(2, '0')}</span>
           </div>
-        ))}
+          <div className="replies-head-sub">按时间正序</div>
+        </div>
+
+        {replies.length === 0 && <div className="empty">还没有回复，来抢沙发。</div>}
+
+        {replies.map((r, idx) => {
+          const floor = (curPage - 1) * REPLIES_PER_PAGE + idx + 1;
+          const isOp = r.author_name === topic.author_name;
+          return (
+            <div key={r.id} id={`reply-${r.id}`} className="detail-grid reply-item">
+              <div className="post-aside">
+                <div className="post-author-line">
+                  <span className="post-floor">#{String(floor).padStart(2, '0')}</span>
+                  <span className="post-author">{r.author_name}</span>
+                  {isOp && <span className="badge badge-op">楼主</span>}
+                </div>
+                <div className="post-meta-stack">
+                  {formatTime(r.created_at)}
+                  {wasEdited(r.created_at, r.updated_at) && <span className="edited-mark">（已编辑）</span>}
+                </div>
+              </div>
+
+              <div className="post-content-col">
+                <div className="post-body">{r.body}</div>
+                <ReplyActions replyId={Number(r.id)} body={r.body} isAdmin={isAdmin} />
+              </div>
+            </div>
+          );
+        })}
+
         <Pagination basePath={`/t/${topicId}`} page={curPage} totalPages={totalPages} />
       </section>
 

@@ -118,6 +118,25 @@ r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { author
 check('locked reply 403', r.status === 403);
 r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { action: 'unlock' }, cookie: adminCookie });
 check('admin unlock 200', r.status === 200);
+
+// lexicon pending flow
+r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { editToken: authorTopicToken, title: '生产冒烟测试帖', body: '编辑含 0000-qq.cn' } });
+check('sensitive edit returns pending', r.status === 200 && r.data?.pending === true, JSON.stringify(r.data));
+check('pending topic hidden from visitors', (await page(`/t/${topicId}`)).text.includes('正在审核中'));
+check('admin pending queue lists topic', (await page('/admin', adminCookie)).text.includes('待审帖'));
+r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { action: 'approve' }, cookie: adminCookie });
+check('admin approve topic 200', r.status === 200);
+check('approved topic visible again', (await page(`/t/${topicId}`)).text.includes('编辑含 0000-qq.cn'));
+
+r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: '乙', body: '敏感回复 0000-qq.cn' } });
+check('sensitive reply pending', r.status === 201 && r.data?.pending === true, JSON.stringify(r.data));
+const pendingReply = r.data?.id;
+r = await api(`/api/replies/${pendingReply}`, { method: 'PATCH', body: { action: 'approve' }, cookie: adminCookie });
+check('admin approve reply 200', r.status === 200);
+check('approved reply visible', (await page(`/t/${topicId}`)).text.includes('敏感回复'));
+r = await api(`/api/replies/${pendingReply}`, { method: 'PATCH', body: { action: 'delete' }, cookie: adminCookie });
+check('admin delete approved reply 200', r.status === 200);
+
 r = await api(`/api/replies/${replyId}`, { method: 'PATCH', body: { action: 'delete' }, cookie: adminCookie });
 check('admin delete reply 200', r.status === 200);
 r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { action: 'delete' }, cookie: adminCookie });

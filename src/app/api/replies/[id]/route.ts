@@ -4,6 +4,7 @@ import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { dbRateLimit } from '@/lib/dbLimit';
 import { logAdminAudit } from '@/lib/audit';
+import { hasSensitiveText } from '@/lib/lexicon';
 import {
   ADMIN_COOKIE,
   EDIT_WINDOW_MS,
@@ -26,8 +27,8 @@ type ReplyAuthRow = {
 async function softDeleteReply(client: PoolClient, replyId: number): Promise<boolean> {
   await client.query('BEGIN');
   try {
-    const r = await client.query<{ topic_id: string }>(
-      'SELECT topic_id FROM replies WHERE id = $1 AND NOT is_deleted FOR UPDATE',
+    const r = await client.query<{ topic_id: string; is_pending: boolean }>(
+      'SELECT topic_id, is_pending FROM replies WHERE id = $1 AND NOT is_deleted FOR UPDATE',
       [replyId]
     );
     if (r.rowCount === 0) {
@@ -36,18 +37,52 @@ async function softDeleteReply(client: PoolClient, replyId: number): Promise<boo
     }
     const topicId = r.rows[0].topic_id;
     await client.query('UPDATE replies SET is_deleted = true WHERE id = $1', [replyId]);
-    await client.query(
-      `UPDATE topics t SET
-         reply_count = GREATEST(t.reply_count - 1, 0),
-         last_reply_at = COALESCE(
-           (SELECT MAX(r2.created_at) FROM replies r2 WHERE r2.topic_id = t.id AND NOT r2.is_deleted),
-           t.created_at
-         )
-       WHERE t.id = $1`,
-      [topicId]
-    );
+    if (!r.rows[0].is_pending) {
+      await client.query(
+        `UPDATE topics t SET
+           reply_count = GREATEST(t.reply_count - 1, 0),
+           last_reply_at = COALESCE(
+             (SELECT MAX(r2.created_at) FROM replies r2 WHERE r2.topic_id = t.id AND NOT r2.is_deleted AND NOT r2.is_pending),
+             t.created_at
+           )
+         WHERE t.id = $1`,
+        [topicId]
+      );
+    }
     await client.query('COMMIT');
     return true;
+  } catch (e) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {}
+    throw e;
+  }
+}
+
+async function approveReply(client: PoolClient, replyId: number): Promise<'ok' | 'missing'> {
+  await client.query('BEGIN');
+  try {
+    const r = await client.query<{ topic_id: string; is_pending: boolean }>(
+      'SELECT topic_id, is_pending FROM replies WHERE id = $1 AND NOT is_deleted FOR UPDATE',
+      [replyId]
+    );
+    if (r.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return 'missing';
+    }
+    const topicId = r.rows[0].topic_id;
+    if (r.rows[0].is_pending) {
+      await client.query('UPDATE replies SET is_pending = false WHERE id = $1', [replyId]);
+      await client.query(
+        `UPDATE topics t SET
+           reply_count = t.reply_count + 1,
+           last_reply_at = GREATEST(t.last_reply_at, (SELECT created_at FROM replies WHERE id = $2))
+         WHERE t.id = $1`,
+        [topicId, replyId]
+      );
+    }
+    await client.query('COMMIT');
+    return 'ok';
   } catch (e) {
     try {
       await client.query('ROLLBACK');
@@ -70,12 +105,18 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const action = typeof data.action === 'string' ? data.action : null;
   const isAdmin = isAdminCookie(req.cookies.get(ADMIN_COOKIE)?.value);
 
-  if (isAdmin && action === 'delete') {
+  if (isAdmin && (action === 'delete' || action === 'approve')) {
     const client = await getPool().connect();
     try {
-      const deleted = await softDeleteReply(client, replyId);
-      if (!deleted) return fail(404, '回复不存在');
-      await logAdminAudit('delete', 'reply', replyId, ip);
+      if (action === 'delete') {
+        const deleted = await softDeleteReply(client, replyId);
+        if (!deleted) return fail(404, '回复不存在');
+        await logAdminAudit('delete', 'reply', replyId, ip);
+        return ok();
+      }
+      const approved = await approveReply(client, replyId);
+      if (approved === 'missing') return fail(404, '回复不存在');
+      await logAdminAudit('approve', 'reply', replyId, ip);
       return ok();
     } catch (e) {
       console.error('[api/replies PATCH admin]', e);
@@ -110,11 +151,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
     const body = validateBody(data.body, 5000, '回复内容');
     if (!body.ok) return fail(400, body.error);
+    const pending = await hasSensitiveText(body.value);
     await pool.query(
-      'UPDATE replies SET body = $2, updated_at = now() WHERE id = $1 AND is_deleted = false',
-      [replyId, body.value]
+      'UPDATE replies SET body = $2, is_pending = $3, updated_at = now() WHERE id = $1 AND is_deleted = false',
+      [replyId, body.value, pending]
     );
-    return ok();
+    return ok({ pending });
   } catch (e) {
     console.error('[api/replies PATCH]', e);
     return fail(500, '服务器出错了，请稍后再试');

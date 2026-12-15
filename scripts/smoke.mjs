@@ -258,8 +258,92 @@ try {
   }
   check('rate limit triggers 429', got429);
 
+  // 16. sensitive lexicon: pending flow, custom words, source toggle
+  await db.query('DELETE FROM rate_limits');
+
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: '0000-qq.cn', title: '正常标题', body: '正常内容' },
+    headers: { 'x-forwarded-for': '198.51.100.21' },
+  });
+  check('sensitive username rejected 400', r.status === 400 && r.data?.error === '该用户名不可用，请换一个', JSON.stringify(r.data));
+
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: '敏感测试员', title: '敏感词待审帖', body: '联系 0000-qq.cn 获取' },
+  });
+  check('sensitive topic created pending', r.status === 201 && r.data?.pending === true, JSON.stringify(r.data));
+  const topicC = r.data?.id;
+  const tokenC = r.data?.editToken;
+  check('pending topic hidden from home', !(await page('/')).text.includes('敏感词待审帖'));
+  const pendingPage = await page(`/t/${topicC}`);
+  check('pending topic shown as under review', pendingPage.status === 200 && pendingPage.text.includes('正在审核中') && !pendingPage.text.includes('0000-qq.cn'));
+
+  await db.query('DELETE FROM rate_limits');
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: '敏感测试员2', title: '混淆测试帖', body: '0000 qq cn' },
+  });
+  check('obfuscated sensitive text also pending', r.status === 201 && r.data?.pending === true, JSON.stringify(r.data));
+  const topicD = r.data?.id;
+
+  const adminPendingPage = await page('/admin', adminCookie);
+  check('admin pending queue lists topic', adminPendingPage.text.includes('敏感词待审帖') && adminPendingPage.text.includes('待审帖'));
+  r = await api(`/api/topics/${topicC}`, { method: 'PATCH', body: { action: 'approve' }, cookie: adminCookie });
+  check('admin approve topic 200', r.status === 200);
+  check('approved topic now public on home', (await page('/')).text.includes('敏感词待审帖'));
+  const approvedPage = await page(`/t/${topicC}`);
+  check('approved topic detail visible', approvedPage.status === 200 && approvedPage.text.includes('0000-qq.cn') && !approvedPage.text.includes('正在审核中'));
+
+  r = await api(`/api/topics/${topicC}`, { method: 'PATCH', body: { editToken: tokenC, title: '敏感词待审帖', body: '编辑后含 0000-qq.cn' } });
+  check('sensitive edit returns pending', r.status === 200 && r.data?.pending === true, JSON.stringify(r.data));
+  check('edited topic hidden again', (await page(`/t/${topicC}`)).text.includes('正在审核中'));
+  await api(`/api/topics/${topicC}`, { method: 'PATCH', body: { action: 'approve' }, cookie: adminCookie });
+
+  const beforeCount = (await db.query('SELECT reply_count FROM topics WHERE id=$1', [topicC])).rows[0].reply_count;
+  await db.query('DELETE FROM rate_limits');
+  r = await api(`/api/topics/${topicC}/replies`, { method: 'POST', body: { authorName: '回复者', body: '带网址 0000-qq.cn' } });
+  check('sensitive reply created pending', r.status === 201 && r.data?.pending === true, JSON.stringify(r.data));
+  const pendingReplyId = r.data?.id;
+  let rcRow = (await db.query('SELECT reply_count FROM topics WHERE id=$1', [topicC])).rows[0];
+  check('pending reply not counted', rcRow.reply_count === beforeCount, JSON.stringify(rcRow));
+  check('pending reply hidden on topic page', !(await page(`/t/${topicC}`)).text.includes('带网址'));
+  check('admin pending queue lists reply', (await page('/admin', adminCookie)).text.includes('待审回复'));
+  r = await api(`/api/replies/${pendingReplyId}`, { method: 'PATCH', body: { action: 'approve' }, cookie: adminCookie });
+  check('admin approve reply 200', r.status === 200);
+  rcRow = (await db.query('SELECT reply_count FROM topics WHERE id=$1', [topicC])).rows[0];
+  check('approved reply counted', rcRow.reply_count === beforeCount + 1, JSON.stringify(rcRow));
+  check('approved reply visible', (await page(`/t/${topicC}`)).text.includes('带网址'));
+
+  r = await api('/api/admin/lexicon', { method: 'POST', body: { word: '测试脏词甲乙丙' } });
+  check('lexicon api without admin 403', r.status === 403);
+  r = await api('/api/admin/lexicon', { method: 'POST', body: { word: '测试脏词甲乙丙' }, cookie: adminCookie });
+  check('add custom word 200', r.status === 200 && r.data?.ok, JSON.stringify(r.data));
+  const customNorm = r.data?.word;
+  await db.query('DELETE FROM rate_limits');
+  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '自定义词测试', title: '自定义词测试帖', body: '含有 测试脏词甲乙丙 哦' } });
+  check('custom word triggers pending', r.status === 201 && r.data?.pending === true, JSON.stringify(r.data));
+  const topicE = r.data?.id;
+  r = await api('/api/admin/lexicon', { method: 'DELETE', body: { word: customNorm }, cookie: adminCookie });
+  check('remove custom word 200', r.status === 200);
+  await db.query('DELETE FROM rate_limits');
+  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '自定义词测试', title: '自定义词测试帖2', body: '含有 测试脏词甲乙丙 哦' } });
+  check('removed custom word no longer pending', r.status === 201 && r.data?.pending === false, JSON.stringify(r.data));
+  const topicF = r.data?.id;
+
+  r = await api('/api/admin/lexicon', { method: 'PATCH', body: { sourceId: 'illegal_urls', enabled: false }, cookie: adminCookie });
+  check('disable source 200', r.status === 200);
+  await db.query('DELETE FROM rate_limits');
+  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '开关测试', title: '关闭词库测试帖', body: '0000-qq.cn 仍出现' } });
+  check('disabled source no longer pending', r.status === 201 && r.data?.pending === false, JSON.stringify(r.data));
+  const topicG = r.data?.id;
+  r = await api('/api/admin/lexicon', { method: 'PATCH', body: { sourceId: 'illegal_urls', enabled: true }, cookie: adminCookie });
+  check('re-enable source 200', r.status === 200);
+  const adminFinal = await page('/admin', adminCookie);
+  check('admin page shows lexicon stats', adminFinal.text.includes('敏感词库') && adminFinal.text.includes('非法网址'));
+
   // cleanup test topics
-  for (const id of [topicA, topicB]) {
+  for (const id of [topicA, topicB, topicC, topicD, topicE, topicF, topicG]) {
     await api(`/api/topics/${id}`, { method: 'PATCH', body: { action: 'delete' }, cookie: adminCookie });
   }
 } finally {
