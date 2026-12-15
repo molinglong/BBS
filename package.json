@@ -8,6 +8,7 @@
     "start": "next start -H 0.0.0.0 -p 3457",
     "migrate": "node scripts/migrate.mjs",
     "backup": "node scripts/backup.mjs",
+    "smoke": "node scripts/smoke.mjs",
     "supervise": "node scripts/supervisor.mjs"
   },
   "dependencies": {

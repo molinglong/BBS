@@ -44,6 +44,15 @@ if (!pgDump) {
 
 const dir = path.join(root, 'backups');
 fs.mkdirSync(dir, { recursive: true });
+
+// pg_dump rejects unknown query params (e.g. ?schema=public), keep only ones it accepts
+const parsed = new URL(url);
+const cleanUrl = new URL(parsed.toString());
+cleanUrl.search = '';
+for (const k of ['sslmode', 'connect_timeout']) {
+  if (parsed.searchParams.has(k)) cleanUrl.searchParams.set(k, parsed.searchParams.get(k));
+}
+
 const now = new Date();
 const pad = (n) => String(n).padStart(2, '0');
 const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
@@ -51,7 +60,7 @@ const file = path.join(dir, `luntan-${stamp}.sql`);
 
 const r = spawnSync(
   pgDump,
-  ['--dbname=' + url, '--format=plain', '--no-owner', '--no-privileges', '--file=' + file],
+  ['--dbname=' + cleanUrl.toString(), '--format=plain', '--no-owner', '--no-privileges', '--file=' + file],
   { encoding: 'utf8' }
 );
 if (r.status !== 0) {

@@ -81,8 +81,6 @@ export default function TopicActions(props: Props) {
     }
   }
 
-  const nothingToShow = !hasToken && !props.isAdmin && !editing;
-
   return (
     <div className="topic-actions">
       {hasToken && !editing && (
@@ -175,8 +173,7 @@ export default function TopicActions(props: Props) {
           </div>
         </form>
       )}
-      {!nothingToShow && error && <p className="form-error">{error}</p>}
-      {!nothingToShow && !editing && !hasToken && !props.isAdmin ? null : null}
+      {error && <p className="form-error">{error}</p>}
     </div>
   );
 }
