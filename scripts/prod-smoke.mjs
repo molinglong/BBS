@@ -74,6 +74,8 @@ check('CSP header present', hdr('content-security-policy').includes("default-src
 check('HSTS header present', hdr('strict-transport-security').includes('max-age='));
 check('Permissions-Policy present', hdr('permissions-policy').includes('camera=()'));
 check('X-Frame-Options DENY', hdr('x-frame-options') === 'DENY');
+const homeText = await home.text();
+check('home sort tabs present', ['最新回复', '最新发布', '回复最多', '浏览最多'].every((s) => homeText.includes(s)));
 
 let r = await api('/api/topics', {
   method: 'POST',

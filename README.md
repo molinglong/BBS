@@ -103,3 +103,12 @@ backups/ logs/       运行时产物（不入库）
 - **管理端**：`/admin`「敏感词库」可看各来源词数、启用/停用来源、增删自定义词（同样触发待审）；所有操作写入 `admin_audit`
 - **词库更新**：替换 `lexicon/files` 与 `manifest.json` 后跑 `node scripts/import-lexicon.mjs`（或重建容器自动检测 hash）；来源 `enabled` 状态只在首次插入时取 manifest，之后以管理端开关为准
 - **迁移**：`migrations/003_lexicon.sql`（`is_pending` 列、词库相关表）
+
+## 分页与排序
+
+- **帖子列表**（首页 `/`、板块 `/c/<slug>`）：20 条/页，上一页/下一页 + 数字页码（`…` 省略）
+  - 排序参数 `sort`：`active`（**默认**，按最后回复时间倒序，置顶优先）、`new`（按发帖时间倒序，时间列显示“发布”）、`replies`（回复最多）、`views`（浏览最多）
+- **帖子回复**：20 条/页（`REPLIES_PER_PAGE`，与 `ReplyForm.tsx` 内常量保持一致），楼层号始终是真实楼层，不随排序变化
+  - 排序参数 `order`：`asc`（**默认**，时间正序/楼层从低到高）、`desc`（最新在前）
+- 翻页链接自动保留当前 `sort` / `order`；`?page=` 超界返回 404
+- 实现：`src/lib/sort.ts`、`src/components/Pagination.tsx`、`src/components/SortTabs.tsx`

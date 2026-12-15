@@ -10,14 +10,22 @@ export type TopicRow = {
   is_pinned: boolean;
   is_locked: boolean;
   last_reply_at: Date | string;
+  created_at: Date | string;
   category_name: string;
   category_slug: string;
 };
 
-export default function TopicList({ topics }: { topics: TopicRow[] }) {
+export default function TopicList({
+  topics,
+  timeBasis = 'active',
+}: {
+  topics: TopicRow[];
+  timeBasis?: 'active' | 'created';
+}) {
   if (topics.length === 0) {
     return <div className="empty">这里还没有帖子，来发第一帖吧。</div>;
   }
+  const timeHeader = timeBasis === 'created' ? '发布' : '更新';
   return (
     <div>
       <div className="topic-grid-row topic-list-head" aria-hidden="true">
@@ -25,40 +33,43 @@ export default function TopicList({ topics }: { topics: TopicRow[] }) {
         <div>主题</div>
         <div>作者</div>
         <div className="align-right">回复</div>
-        <div className="align-right">更新</div>
+        <div className="align-right">{timeHeader}</div>
       </div>
       <ul className="topic-list">
-        {topics.map((t) => (
-          <li key={t.id} className="topic-grid-row topic-row">
-            <div className="topic-col-cat">
-              <Link href={`/c/${t.category_slug}`}>{t.category_name}</Link>
-            </div>
-            <div className="topic-col-main">
-              <div className="topic-title-line">
-                <Link href={`/t/${t.id}`} className={`topic-title${t.is_pinned ? ' is-pinned' : ''}`}>
-                  {t.title}
-                </Link>
-                {t.is_pinned && <span className="badge badge-pin">置顶</span>}
-                {t.is_locked && <span className="badge">锁定</span>}
+        {topics.map((t) => {
+          const tTime = timeBasis === 'created' ? t.created_at : t.last_reply_at;
+          return (
+            <li key={t.id} className="topic-grid-row topic-row">
+              <div className="topic-col-cat">
+                <Link href={`/c/${t.category_slug}`}>{t.category_name}</Link>
               </div>
-              <div className="topic-mobile-meta">
-                <span>{t.category_name}</span>
-                <span>·</span>
-                <span>{t.author_name}</span>
-                <span>·</span>
-                <span className="mono">{formatTime(t.last_reply_at)}</span>
+              <div className="topic-col-main">
+                <div className="topic-title-line">
+                  <Link href={`/t/${t.id}`} className={`topic-title${t.is_pinned ? ' is-pinned' : ''}`}>
+                    {t.title}
+                  </Link>
+                  {t.is_pinned && <span className="badge badge-pin">置顶</span>}
+                  {t.is_locked && <span className="badge">锁定</span>}
+                </div>
+                <div className="topic-mobile-meta">
+                  <span>{t.category_name}</span>
+                  <span>·</span>
+                  <span>{t.author_name}</span>
+                  <span>·</span>
+                  <span className="mono">{formatTime(tTime)}</span>
+                </div>
               </div>
-            </div>
-            <div className="topic-col-author">{t.author_name}</div>
-            <div
-              className={`topic-col-replies${t.reply_count === 0 ? ' is-zero' : t.reply_count >= 10 ? ' is-hot' : ''}`}
-              title={`${t.reply_count} 回复`}
-            >
-              {t.reply_count}
-            </div>
-            <div className="topic-col-time">{formatTime(t.last_reply_at)}</div>
-          </li>
-        ))}
+              <div className="topic-col-author">{t.author_name}</div>
+              <div
+                className={`topic-col-replies${t.reply_count === 0 ? ' is-zero' : t.reply_count >= 10 ? ' is-hot' : ''}`}
+                title={`${t.reply_count} 回复`}
+              >
+                {t.reply_count}
+              </div>
+              <div className="topic-col-time">{formatTime(tTime)}</div>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

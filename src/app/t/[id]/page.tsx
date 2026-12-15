@@ -5,6 +5,7 @@ import { getPool } from '@/db';
 import { ADMIN_COOKIE, isAdminCookie } from '@/lib/auth';
 import { validateId } from '@/lib/validate';
 import { formatTime, wasEdited } from '@/lib/format';
+import { parseReplyOrder } from '@/lib/sort';
 import Pagination from '@/components/Pagination';
 import ReplyForm from '@/components/ReplyForm';
 import TopicActions from '@/components/TopicActions';
@@ -12,7 +13,7 @@ import ReplyActions from '@/components/ReplyActions';
 
 export const dynamic = 'force-dynamic';
 
-const REPLIES_PER_PAGE = 50;
+const REPLIES_PER_PAGE = 20;
 
 type Topic = {
   id: string;
@@ -45,12 +46,13 @@ export default async function TopicPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; order?: string }>;
 }) {
   const { id: idRaw } = await params;
   const sp = await searchParams;
   const topicId = validateId(idRaw);
   if (!topicId) notFound();
+  const order = parseReplyOrder(sp.order);
 
   const pool = getPool();
   const tRes = await pool.query<Topic>(
@@ -70,12 +72,12 @@ export default async function TopicPage({
 
   if (topic.is_pending && !isAdmin) {
     return (
-      <>
+      <div className="topic-page">
         <div className="crumb">
           <Link href="/">首页</Link>
         </div>
         <div className="notice">内容正在审核中，审核通过后可见。</div>
-      </>
+      </div>
     );
   }
 
@@ -91,18 +93,19 @@ export default async function TopicPage({
   if (requested > totalPages && requested > 1) notFound();
   const curPage = Math.min(requested, totalPages);
 
+  const orderSql = order === 'desc' ? 'DESC' : 'ASC';
   const repliesRes = await pool.query<Reply>(
     `SELECT id, author_name, body, created_at, updated_at
      FROM replies
      WHERE topic_id = $1 AND NOT is_deleted AND NOT is_pending
-     ORDER BY created_at ASC, id ASC
+     ORDER BY created_at ${orderSql}, id ${orderSql}
      LIMIT $2 OFFSET $3`,
     [topicId, REPLIES_PER_PAGE, (curPage - 1) * REPLIES_PER_PAGE]
   );
   const replies = repliesRes.rows;
 
   return (
-    <>
+    <div className="topic-page">
       <div className="crumb">
         <Link href="/">首页</Link>
         <span>/</span>
@@ -112,91 +115,106 @@ export default async function TopicPage({
       {topic.is_deleted && <div className="notice notice-danger">此帖已被删除（仅管理员可见）。</div>}
       {topic.is_pending && <div className="notice">此帖待审核（访客不可见），可点下方「通过审核」或在管理后台处理。</div>}
 
-      <article className="op">
-        <div className="detail-grid">
-          <div className="post-aside">
-            <div className="post-author-line">
-              <span className="post-author">{topic.author_name}</span>
-              <span className="badge badge-op">楼主</span>
-            </div>
-            <div className="post-meta-stack">
-              <div>
-                {formatTime(topic.created_at)}
+      <div className="tb-frame">
+        {/* 顶部标题栏 */}
+        <header className="tb-title-bar">
+          <h1 className="tb-title">
+            <span>{topic.title}</span>
+            {topic.is_pinned && <span className="badge badge-pin">置顶</span>}
+            {topic.is_locked && <span className="badge">锁定</span>}
+          </h1>
+          <div className="tb-stats mono">
+            <span>{topic.view_count + 1} 浏览</span>
+            <span>·</span>
+            <span>{topic.reply_count} 回复</span>
+          </div>
+        </header>
+
+        {/* 1楼：主贴 */}
+        <article className="tb-floor">
+          <div className="tb-author-col">
+            <div className="tb-avatar is-op">{topic.author_name.slice(0, 1)}</div>
+            <div className="tb-author-name">{topic.author_name}</div>
+            <span className="badge badge-op">楼主</span>
+          </div>
+          <div className="tb-content-col">
+            <div className="post-body">{topic.body}</div>
+            <div className="tb-tail">
+              <TopicActions
+                topicId={topicId}
+                title={topic.title}
+                body={topic.body}
+                isAdmin={isAdmin}
+                isPinned={topic.is_pinned}
+                isLocked={topic.is_locked}
+                isPending={topic.is_pending}
+                redirectOnDelete
+              />
+              <div className="tb-tail-meta mono">
+                <span>1楼</span>
+                <span>·</span>
+                <span>{formatTime(topic.created_at)}</span>
                 {wasEdited(topic.created_at, topic.updated_at) && <span className="edited-mark">（已编辑）</span>}
               </div>
-              <div>
-                {topic.view_count + 1} 浏览 · {topic.reply_count} 回复
-              </div>
             </div>
           </div>
+        </article>
 
-          <div className="post-content-col">
-            <div className="post-tags">
-              {topic.is_pinned && <span className="badge badge-pin">置顶</span>}
-              {topic.is_locked && <span className="badge">锁定</span>}
-              <span>{topic.category_name}</span>
-            </div>
-            <h1 className="post-title">{topic.title}</h1>
-            <div className="post-body">{topic.body}</div>
-            <TopicActions
-              topicId={topicId}
-              title={topic.title}
-              body={topic.body}
-              isAdmin={isAdmin}
-              isPinned={topic.is_pinned}
-              isLocked={topic.is_locked}
-              isPending={topic.is_pending}
-              redirectOnDelete
-            />
+        {totalReplies > 0 && (
+          <div className="tb-sort-bar">
+            <span className="sort-label">回复排序</span>
+            <Link href={`/t/${topicId}`} className={`sort-link${order === 'asc' ? ' is-active' : ''}`}>
+              时间正序（默认）
+            </Link>
+            <Link href={`/t/${topicId}?order=desc`} className={`sort-link${order === 'desc' ? ' is-active' : ''}`}>
+              最新在前
+            </Link>
           </div>
-        </div>
-      </article>
+        )}
 
-      <section className="replies">
-        <div className="detail-grid replies-head">
-          <div className="replies-head-title">
-            回复 <span className="section-count">{String(totalReplies).padStart(2, '0')}</span>
-          </div>
-          <div className="replies-head-sub">按时间正序</div>
-        </div>
-
-        {replies.length === 0 && <div className="empty">还没有回复，来抢沙发。</div>}
-
+        {/* 2楼起：回复 */}
         {replies.map((r, idx) => {
-          const floor = (curPage - 1) * REPLIES_PER_PAGE + idx + 1;
+          const pos = (curPage - 1) * REPLIES_PER_PAGE + idx;
+          const floor = order === 'desc' ? totalReplies - pos + 1 : pos + 2;
           const isOp = r.author_name === topic.author_name;
           return (
-            <div key={r.id} id={`reply-${r.id}`} className="detail-grid reply-item">
-              <div className="post-aside">
-                <div className="post-author-line">
-                  <span className="post-floor">#{String(floor).padStart(2, '0')}</span>
-                  <span className="post-author">{r.author_name}</span>
-                  {isOp && <span className="badge badge-op">楼主</span>}
-                </div>
-                <div className="post-meta-stack">
-                  {formatTime(r.created_at)}
-                  {wasEdited(r.created_at, r.updated_at) && <span className="edited-mark">（已编辑）</span>}
-                </div>
+            <article key={r.id} id={`reply-${r.id}`} className="tb-floor">
+              <div className="tb-author-col">
+                <div className={`tb-avatar${isOp ? ' is-op' : ''}`}>{r.author_name.slice(0, 1)}</div>
+                <div className="tb-author-name">{r.author_name}</div>
+                {isOp && <span className="badge badge-op">楼主</span>}
               </div>
-
-              <div className="post-content-col">
+              <div className="tb-content-col">
                 <div className="post-body">{r.body}</div>
-                <ReplyActions replyId={Number(r.id)} body={r.body} isAdmin={isAdmin} />
+                <div className="tb-tail">
+                  <ReplyActions replyId={Number(r.id)} body={r.body} isAdmin={isAdmin} />
+                  <div className="tb-tail-meta mono">
+                    <span>{floor}楼</span>
+                    <span>·</span>
+                    <span>{formatTime(r.created_at)}</span>
+                    {wasEdited(r.created_at, r.updated_at) && <span className="edited-mark">（已编辑）</span>}
+                  </div>
+                </div>
               </div>
-            </div>
+            </article>
           );
         })}
+      </div>
 
-        <Pagination basePath={`/t/${topicId}`} page={curPage} totalPages={totalPages} />
-      </section>
+      <Pagination
+        basePath={`/t/${topicId}`}
+        page={curPage}
+        totalPages={totalPages}
+        params={{ order: order === 'desc' ? 'desc' : undefined }}
+      />
 
       {topic.is_locked ? (
-        <div className="notice">帖子已锁定，不能再回复。</div>
+        <div className="notice tb-notice-bottom">帖子已锁定，不能再回复。</div>
       ) : topic.is_deleted ? (
-        <div className="notice">帖子已删除，不能再回复。</div>
+        <div className="notice tb-notice-bottom">帖子已删除，不能再回复。</div>
       ) : (
         <ReplyForm topicId={topicId} />
       )}
-    </>
+    </div>
   );
 }

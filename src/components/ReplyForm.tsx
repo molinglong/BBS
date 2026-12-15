@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
-const REPLIES_PER_PAGE = 50;
+const REPLIES_PER_PAGE = 20;
 
 export default function ReplyForm({ topicId }: { topicId: number }) {
   const router = useRouter();
@@ -62,8 +62,8 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
   }
 
   return (
-    <form className="detail-grid reply-form-wrap" onSubmit={onSubmit}>
-      <div className="reply-form-label">发表回复</div>
+    <form className="tb-reply-section" onSubmit={onSubmit}>
+      <h2 className="tb-reply-heading">发表回复</h2>
       <div className="reply-form-fields">
         <div className="form-control-narrow">
           <input
@@ -84,7 +84,7 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
             value={body}
             onChange={(e) => setBody(e.target.value)}
             maxLength={5000}
-            rows={5}
+            rows={4}
             placeholder="写下你的回复……（最多 5000 字）"
             aria-label="回复内容"
             required

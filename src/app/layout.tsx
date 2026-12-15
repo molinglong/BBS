@@ -29,7 +29,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <main className="container main">{children}</main>
         <footer className="site-footer">
           <div className="container footer-inner">
-            <span>本地小圈子论坛</span>
             <Link href="/admin">管理</Link>
           </div>
         </footer>

@@ -342,6 +342,69 @@ try {
   const adminFinal = await page('/admin', adminCookie);
   check('admin page shows lexicon stats', adminFinal.text.includes('敏感词库') && adminFinal.text.includes('非法网址'));
 
+  // 17. pagination & sorting
+  const bulk = await db.query(
+    `INSERT INTO topics (category_id, title, body, author_name, edit_token_hash, created_at, last_reply_at, reply_count, view_count)
+     SELECT $1, '排序分页测试帖' || lpad(g::text, 2, '0'), 'x', '排序分页测试', 'x',
+            now() - ((22 - g) || ' hours')::interval,
+            now() - (g || ' minutes')::interval,
+            g,
+            CASE WHEN g = 5 THEN 9999 ELSE g END
+     FROM generate_series(1, 21) g`,
+    [cat.id]
+  );
+  check('bulk inserted 21 topics', bulk.rowCount === 21);
+
+  const h1 = await page('/');
+  check('home has sort tabs', ['最新回复', '最新发布', '回复最多', '浏览最多'].every((s) => h1.text.includes(s)));
+  check('default sort = last reply time (g01 on page1, g21 not)', h1.text.includes('排序分页测试帖01') && !h1.text.includes('排序分页测试帖21'));
+  check('topic list page2 link present', h1.text.includes('page=2') && h1.text.includes('下一页'));
+  const h2 = await page('/?page=2');
+  check('topic list page2 shows oldest g21', h2.status === 200 && h2.text.includes('排序分页测试帖21'));
+
+  const hNew = await page('/?sort=new');
+  check('sort=new orders by created_at desc', hNew.text.includes('排序分页测试帖21') && hNew.text.indexOf('排序分页测试帖21') < hNew.text.indexOf('排序分页测试帖20') && !hNew.text.includes('排序分页测试帖01'));
+  check('sort=new preserved in page link', hNew.text.includes('sort=new&amp;page=2') || hNew.text.includes('sort=new&page=2'));
+
+  const hRep = await page('/?sort=replies');
+  check('sort=replies orders by reply_count desc', hRep.text.includes('排序分页测试帖21') && hRep.text.indexOf('排序分页测试帖21') < hRep.text.indexOf('排序分页测试帖20'));
+
+  const hViews = await page('/?sort=views');
+  check('sort=views puts 9999-view post first among test rows', hViews.text.includes('排序分页测试帖05') && hViews.text.includes('排序分页测试帖21') && hViews.text.indexOf('排序分页测试帖05') < hViews.text.indexOf('排序分页测试帖21'));
+
+  const cSort = await page('/c/general?sort=replies');
+  check('category page supports sort', cSort.status === 200 && cSort.text.includes('排序分页测试帖21') && cSort.text.includes('回复最多'));
+
+  // replies pagination (20/page) + order asc/desc
+  const bulkTopicRes = await db.query(
+    `INSERT INTO topics (category_id, title, body, author_name, edit_token_hash, reply_count)
+     VALUES ($1, '分页回复测试帖', 'x', '分页回复测试', 'x', 21) RETURNING id`,
+    [cat.id]
+  );
+  const bulkTopicId = bulkTopicRes.rows[0].id;
+  await db.query(
+    `INSERT INTO replies (topic_id, body, author_name, edit_token_hash, created_at)
+     SELECT $1, '分页测试回复' || lpad(g::text, 2, '0'), '回复者' || g, 'x', now() - ((22 - g) || ' minutes')::interval
+     FROM generate_series(1, 21) g`,
+    [bulkTopicId]
+  );
+
+  const rp1 = await page(`/t/${bulkTopicId}`);
+  check('replies page1 shows 01.. not 21', rp1.status === 200 && rp1.text.includes('分页测试回复01') && !rp1.text.includes('分页测试回复21') && rp1.text.includes('page=2'));
+  const rp2 = await page(`/t/${bulkTopicId}?page=2`);
+  const hasFloor = (h, n) => new RegExp(`>${n}(?:<!-- -->)?楼<`).test(h);
+  check('replies page2 shows 21 with floor 22楼', rp2.status === 200 && rp2.text.includes('分页测试回复21') && hasFloor(rp2.text, 22));
+
+  const rd1 = await page(`/t/${bulkTopicId}?order=desc`);
+  check('replies desc page1 newest first', rd1.status === 200 && rd1.text.includes('分页测试回复21') && !rd1.text.includes('分页测试回复01') && hasFloor(rd1.text, 22) && rd1.text.includes('最新在前'));
+  check('replies desc preserved in page link', rd1.text.includes('order=desc&amp;page=2') || rd1.text.includes('order=desc&page=2'));
+  const rd2 = await page(`/t/${bulkTopicId}?order=desc&page=2`);
+  check('replies desc page2 oldest first floor 2楼', rd2.status === 200 && rd2.text.includes('分页测试回复01') && hasFloor(rd2.text, 2));
+
+  await db.query('DELETE FROM replies WHERE topic_id = $1', [bulkTopicId]);
+  await db.query('DELETE FROM topics WHERE id = $1', [bulkTopicId]);
+  await db.query("DELETE FROM topics WHERE author_name = '排序分页测试'");
+
   // cleanup test topics
   for (const id of [topicA, topicB, topicC, topicD, topicE, topicF, topicG]) {
     await api(`/api/topics/${id}`, { method: 'PATCH', body: { action: 'delete' }, cookie: adminCookie });

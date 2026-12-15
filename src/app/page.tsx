@@ -3,6 +3,8 @@ import { notFound } from 'next/navigation';
 import { getPool } from '@/db';
 import TopicList, { type TopicRow } from '@/components/TopicList';
 import Pagination from '@/components/Pagination';
+import SortTabs from '@/components/SortTabs';
+import { TOPIC_SORTS, parseTopicSort, topicOrderBy } from '@/lib/sort';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,11 +15,12 @@ type Category = { id: number; slug: string; name: string; topic_count: number };
 export default async function HomePage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; sort?: string }>;
 }) {
   const sp = await searchParams;
   const page = Math.max(1, parseInt(sp.page ?? '1', 10) || 1);
   if (page > 10000) notFound();
+  const sort = parseTopicSort(sp.sort);
 
   const pool = getPool();
   const [catsRes, topicsRes, countRes] = await Promise.all([
@@ -28,11 +31,11 @@ export default async function HomePage({
        ORDER BY c.sort_order, c.id`
     ),
     pool.query<TopicRow>(
-      `SELECT t.id, t.title, t.author_name, t.reply_count, t.view_count, t.is_pinned, t.is_locked, t.last_reply_at,
+      `SELECT t.id, t.title, t.author_name, t.reply_count, t.view_count, t.is_pinned, t.is_locked, t.last_reply_at, t.created_at,
               c.name AS category_name, c.slug AS category_slug
        FROM topics t JOIN categories c ON c.id = t.category_id
        WHERE NOT t.is_deleted AND NOT t.is_pending
-       ORDER BY t.is_pinned DESC, t.last_reply_at DESC
+       ORDER BY ${topicOrderBy(sort)}
        LIMIT $1 OFFSET $2`,
       [PAGE_SIZE, (page - 1) * PAGE_SIZE]
     ),
@@ -58,9 +61,16 @@ export default async function HomePage({
         ))}
       </nav>
 
+      <SortTabs basePath="/" active={sort} items={TOPIC_SORTS} />
+
       <section>
-        <TopicList topics={topicsRes.rows} />
-        <Pagination basePath="/" page={page} totalPages={totalPages} />
+        <TopicList topics={topicsRes.rows} timeBasis={sort === 'new' ? 'created' : 'active'} />
+        <Pagination
+          basePath="/"
+          page={page}
+          totalPages={totalPages}
+          params={{ sort: sort === 'active' ? undefined : sort }}
+        />
       </section>
     </>
   );

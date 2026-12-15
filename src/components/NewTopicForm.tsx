@@ -135,13 +135,10 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
 
       <div className="form-row">
         <div />
-        <div className="reply-form-fields">
-          <div className="form-actions">
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? '发布中…' : '发布帖子'}
-            </button>
-          </div>
-          <p className="hint">无需注册登录，填写用户名即可发言；发帖后 15 分钟内可凭当前浏览器编辑，删除仅管理员可操作。</p>
+        <div className="form-actions">
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting ? '发布中…' : '发布帖子'}
+          </button>
         </div>
       </div>
     </form>
