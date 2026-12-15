@@ -5,10 +5,9 @@ import { useRouter } from 'next/navigation';
 
 const REPLIES_PER_PAGE = 50;
 
-export default function ReplyForm({ topicId, needsPasscode }: { topicId: number; needsPasscode: boolean }) {
+export default function ReplyForm({ topicId }: { topicId: number }) {
   const router = useRouter();
   const [username, setUsername] = useState('');
-  const [passcode, setPasscode] = useState('');
   const [body, setBody] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -27,7 +26,7 @@ export default function ReplyForm({ topicId, needsPasscode }: { topicId: number;
       const res = await fetch(`/api/topics/${topicId}/replies`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ authorName: username, body, passcode }),
+        body: JSON.stringify({ authorName: username, body }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -63,20 +62,6 @@ export default function ReplyForm({ topicId, needsPasscode }: { topicId: number;
           required
         />
       </div>
-      {needsPasscode && (
-        <div className="field">
-          <label htmlFor="rf-passcode">发帖口令</label>
-          <input
-            id="rf-passcode"
-            type="password"
-            value={passcode}
-            onChange={(e) => setPasscode(e.target.value)}
-            placeholder="全站统一口令，向管理员获取"
-            autoComplete="off"
-            required
-          />
-        </div>
-      )}
       <div className="field">
         <label htmlFor="rf-body">内容</label>
         <textarea

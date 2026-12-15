@@ -51,32 +51,24 @@ const r1 = await api('/api/health');
 check('health 200 db up', r1.status === 200 && r1.data?.db === 'up');
 check('home 200', (await page('/')).status === 200);
 
-let r = await api('/api/topics', { method: 'POST', body: { categoryId: 1, authorName: 't', title: '标题测试', body: 'x' } });
-check('create without passcode 403', r.status === 403);
-r = await api('/api/topics', { method: 'POST', body: { categoryId: 1, authorName: 't', title: '标题测试', body: 'x', passcode: 'bad' } });
-check('wrong passcode 403', r.status === 403);
-r = await api('/api/topics', {
+let r = await api('/api/topics', {
   method: 'POST',
-  body: { categoryId: 1, authorName: 't', title: '标题测试', body: 'x', passcode: env.POST_PASSCODE },
+  body: { categoryId: 1, authorName: 't', title: '标题测试', body: 'x' },
   headers: { Origin: 'https://evil.example' },
 });
 check('cross-origin 403', r.status === 403);
 
 r = await api('/api/topics', {
   method: 'POST',
-  body: { categoryId: 1, authorName: '生产冒烟', title: '生产冒烟测试帖', body: '正文内容', passcode: env.POST_PASSCODE },
+  body: { categoryId: 1, authorName: '生产冒烟', title: '生产冒烟测试帖', body: '正文内容' },
 });
 check('create topic 201', r.status === 201 && r.data?.id, JSON.stringify(r.data));
 const topicId = r.data?.id;
-const passCookie = cookieFrom(r.res, 'luntan_pass');
-check('pass cookie set', !!passCookie);
 check('topic page shows content', (await page(`/t/${topicId}`)).text.includes('生产冒烟测试帖'));
 
-r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: '冒烟乙', body: '生产冒烟回复' }, cookie: passCookie });
+r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: '冒烟乙', body: '生产冒烟回复' } });
 check('reply 201 count=1', r.status === 201 && r.data?.replyCount === 1);
 const replyId = r.data?.id;
-r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: '冒烟丙', body: '无口令' } });
-check('reply without pass 403', r.status === 403);
 
 r = await api('/api/admin/login', { method: 'POST', body: { password: 'wrong' } });
 check('admin wrong pw 401', r.status === 401);
@@ -87,7 +79,7 @@ check('admin page lists topic', (await page('/admin', adminCookie)).text.include
 
 r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { action: 'lock' }, cookie: adminCookie });
 check('admin lock 200', r.status === 200);
-r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: '乙', body: '锁后' }, cookie: passCookie });
+r = await api(`/api/topics/${topicId}/replies`, { method: 'POST', body: { authorName: '乙', body: '锁后' } });
 check('locked reply 403', r.status === 403);
 r = await api(`/api/topics/${topicId}`, { method: 'PATCH', body: { action: 'unlock' }, cookie: adminCookie });
 check('admin unlock 200', r.status === 200);

@@ -12,7 +12,6 @@ for (const line of fs.readFileSync(path.join(root, '.env.local'), 'utf8').split(
 const BASE = process.env.SMOKE_BASE || 'http://127.0.0.1:3457';
 let pass = 0;
 let failed = 0;
-let passCookie = '';
 function check(name, cond, extra = '') {
   if (cond) {
     pass++;
@@ -58,54 +57,44 @@ try {
   check('new page 200', (await page('/new')).status === 200);
   check('admin page 200 login form', (await page('/admin')).text.includes('管理口令'));
 
-  // 2. passcode gate
-  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '甲', title: '正常标题', body: 'x' } });
-  check('create without passcode 403', r.status === 403 && !r.data?.ok, JSON.stringify(r.data));
-  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '甲', title: '正常标题', body: 'x', passcode: 'wrong-passcode' } });
-  check('create with wrong passcode 403', r.status === 403);
+  // 2. cross-origin
   r = await api('/api/topics', {
     method: 'POST',
-    body: { categoryId: cat.id, authorName: '甲', title: '正常标题', body: 'x', passcode: process.env.POST_PASSCODE },
+    body: { categoryId: cat.id, authorName: '甲', title: '正常标题', body: 'x' },
     headers: { Origin: 'https://evil.example' },
   });
   check('cross-origin rejected 403', r.status === 403 && r.data?.error === '请求来源不合法', JSON.stringify(r.data));
 
   // 3. validation
-  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '甲', title: 'a', body: 'x', passcode: process.env.POST_PASSCODE } });
+  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '甲', title: 'a', body: 'x' } });
   check('short title rejected 400', r.status === 400 && r.data?.ok === false, JSON.stringify(r.data));
-  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '', title: '正常标题', body: 'x', passcode: process.env.POST_PASSCODE } });
+  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '', title: '正常标题', body: 'x' } });
   check('empty username rejected 400', r.status === 400);
-  r = await api('/api/topics', { method: 'POST', body: { categoryId: 999999, authorName: '甲', title: '正常标题', body: 'x', passcode: process.env.POST_PASSCODE } });
+  r = await api('/api/topics', { method: 'POST', body: { categoryId: 999999, authorName: '甲', title: '正常标题', body: 'x' } });
   check('bad category rejected 400', r.status === 400);
 
-  // 4. create topic with passcode -> cookie
+  // 4. create topic (no passcode)
   r = await api('/api/topics', {
     method: 'POST',
-    body: { categoryId: cat.id, authorName: '测试员甲', title: '冒烟测试帖A', body: '第一行\n第二行 <b>粗体不解析</b>', passcode: process.env.POST_PASSCODE },
+    body: { categoryId: cat.id, authorName: '测试员甲', title: '冒烟测试帖A', body: '第一行\n第二行 <b>粗体不解析</b>' },
   });
   check('create topic 201', r.status === 201 && r.data?.ok && r.data?.id && r.data?.editToken, JSON.stringify(r.data));
   const topicA = r.data.id;
   const tokenA = r.data.editToken;
-  const passSet = r.res.headers.getSetCookie().find((c) => c.startsWith('luntan_pass='));
-  check('create topic sets pass cookie', !!passSet);
-  if (passSet) passCookie = passSet.split(';')[0];
 
   let p = await page(`/t/${topicA}`);
   check('topic page 200 renders', p.status === 200 && p.text.includes('冒烟测试帖A') && p.text.includes('测试员甲'));
   check('html escaped in body', p.text.includes('&lt;b&gt;粗体不解析&lt;/b&gt;') && !p.text.includes('<b>粗体不解析</b>'));
-  check('pass cookie hides passcode field', (await page('/new', passCookie)).text.includes('发新帖') && !(await page('/new', passCookie)).text.includes('发帖口令'));
+  check('new page has no passcode field', !(await page('/new')).text.includes('发帖口令'));
 
-  // 5. reply with pass cookie (no passcode in body)
+  // 5. reply
   r = await api(`/api/topics/${topicA}/replies`, {
     method: 'POST',
     body: { authorName: '测试员乙', body: '这是第一条回复' },
-    cookie: passCookie,
   });
   check('create reply 201 count=1', r.status === 201 && r.data?.ok && r.data?.replyCount === 1, JSON.stringify(r.data));
   const reply1 = r.data.id;
   const reply1Token = r.data.editToken;
-  r = await api(`/api/topics/${topicA}/replies`, { method: 'POST', body: { authorName: '乙', body: '无口令回复' } });
-  check('reply without pass 403', r.status === 403);
   p = await page(`/t/${topicA}`);
   check('reply shown on topic page', p.text.includes('这是第一条回复') && p.text.includes('测试员乙'));
 
@@ -125,9 +114,7 @@ try {
   r = await api('/api/topics', {
     method: 'POST',
     body: { categoryId: cat.id, authorName: 'xss', title: 'xss <img src=x onerror=alert(1)>', body: '<script>alert(1)</script>' },
-    cookie: passCookie,
   });
-  check('create topic via pass cookie 201', r.status === 201);
   const topicB = r.data.id;
   const tokenB = r.data.editToken;
   p = await page(`/t/${topicB}`);
@@ -145,7 +132,7 @@ try {
   // 9. admin actions
   r = await api(`/api/topics/${topicA}`, { method: 'PATCH', body: { action: 'lock' }, cookie: adminCookie });
   check('admin lock 200', r.status === 200);
-  r = await api(`/api/topics/${topicA}/replies`, { method: 'POST', body: { authorName: '乙', body: '锁后回复' }, cookie: passCookie });
+  r = await api(`/api/topics/${topicA}/replies`, { method: 'POST', body: { authorName: '乙', body: '锁后回复' } });
   check('reply to locked 403', r.status === 403);
   r = await api(`/api/topics/${topicA}`, { method: 'PATCH', body: { action: 'unlock' }, cookie: adminCookie });
   check('admin unlock 200', r.status === 200);
@@ -165,7 +152,7 @@ try {
   check('deleted reply hidden', !p.text.includes('这是编辑后的回复'));
 
   // 11. author delete own reply
-  r = await api(`/api/topics/${topicA}/replies`, { method: 'POST', body: { authorName: '测试员丙', body: '待删除的回复' }, cookie: passCookie });
+  r = await api(`/api/topics/${topicA}/replies`, { method: 'POST', body: { authorName: '测试员丙', body: '待删除的回复' } });
   const reply2 = r.data.id;
   const reply2Token = r.data.editToken;
   r = await api(`/api/replies/${reply2}`, { method: 'PATCH', body: { action: 'delete', editToken: reply2Token } });
@@ -174,7 +161,7 @@ try {
   check('reply_count back to 0 after author delete', dbRow.reply_count === 0);
 
   // 12. edit window expiry
-  r = await api(`/api/topics/${topicA}/replies`, { method: 'POST', body: { authorName: '测试员丁', body: '过期编辑测试' }, cookie: passCookie });
+  r = await api(`/api/topics/${topicA}/replies`, { method: 'POST', body: { authorName: '测试员丁', body: '过期编辑测试' } });
   const reply3 = r.data.id;
   const reply3Token = r.data.editToken;
   await db.query("UPDATE replies SET created_at = now() - interval '16 minutes' WHERE id = $1", [reply3]);

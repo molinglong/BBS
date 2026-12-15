@@ -31,7 +31,6 @@ services:
       DATABASE_URL: postgresql://luntan:${POSTGRES_PASSWORD}@db:5432/luntan
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       ADMIN_SECRET: ${ADMIN_SECRET:?set ADMIN_SECRET in .env}
-      POST_PASSCODE: ${POST_PASSCODE:?set POST_PASSCODE in .env}
       PORT: "3457"
       HOSTNAME: "0.0.0.0"
     ports:

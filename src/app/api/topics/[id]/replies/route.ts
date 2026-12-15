@@ -3,7 +3,6 @@ import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { rateLimit } from '@/lib/rateLimit';
 import { generateEditToken, hashToken } from '@/lib/auth';
-import { ensurePass, withPassCookie } from '@/lib/pass';
 import { validateId, validateUsername, validateBody } from '@/lib/validate';
 
 export const runtime = 'nodejs';
@@ -21,9 +20,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const data = await readJson(req);
   if (!data) return fail(400, '请求格式错误');
-
-  const pass = ensurePass(req, data);
-  if (!pass.ok) return pass.res;
 
   const username = validateUsername(data.authorName);
   if (!username.ok) return fail(400, username.error);
@@ -60,10 +56,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       [topicId]
     );
     await client.query('COMMIT');
-    return withPassCookie(
-      ok({ id: Number(r.rows[0].id), editToken, replyCount: u.rows[0].reply_count }, 201),
-      pass.setCookie
-    );
+    return ok({ id: Number(r.rows[0].id), editToken, replyCount: u.rows[0].reply_count }, 201);
   } catch (e) {
     try {
       await client.query('ROLLBACK');

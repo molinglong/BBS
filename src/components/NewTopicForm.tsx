@@ -5,10 +5,9 @@ import { useRouter } from 'next/navigation';
 
 type Category = { id: number; name: string };
 
-export default function NewTopicForm({ categories, needsPasscode }: { categories: Category[]; needsPasscode: boolean }) {
+export default function NewTopicForm({ categories }: { categories: Category[] }) {
   const router = useRouter();
   const [username, setUsername] = useState('');
-  const [passcode, setPasscode] = useState('');
   const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -29,7 +28,7 @@ export default function NewTopicForm({ categories, needsPasscode }: { categories
       const res = await fetch('/api/topics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ categoryId, authorName: username, title, body, passcode }),
+        body: JSON.stringify({ categoryId, authorName: username, title, body }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -62,20 +61,6 @@ export default function NewTopicForm({ categories, needsPasscode }: { categories
           required
         />
       </div>
-      {needsPasscode && (
-        <div className="field">
-          <label htmlFor="nt-passcode">发帖口令</label>
-          <input
-            id="nt-passcode"
-            type="password"
-            value={passcode}
-            onChange={(e) => setPasscode(e.target.value)}
-            placeholder="全站统一口令，向管理员获取"
-            autoComplete="off"
-            required
-          />
-        </div>
-      )}
       <div className="field">
         <label htmlFor="nt-category">板块</label>
         <select

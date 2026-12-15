@@ -18,7 +18,7 @@
 
 ## 功能规则（v1）
 
-- 发帖/回帖只需填用户名 + **全站发帖口令**（首次输入后浏览器记住 180 天，cookie 签名校验）；口令见本机 `.env.local` 或服务器 `/opt/luntan/.env` 的 `POST_PASSCODE`。浏览器会自动记住上次填写的用户名。
+- 发帖/回帖只需填用户名（浏览器会记住上次填写的名字），无需注册登录，也无需任何口令。
 - 发帖后 **15 分钟内**，在同一个浏览器里可编辑或删除自己的帖子和回复（凭浏览器 localStorage 里的编辑令牌，换浏览器/清缓存即失效）。
 - 无登录 = 任何人可填写任意用户名，只适合局域网 / 可信小圈子。
 
@@ -69,8 +69,8 @@ backups/ logs/       运行时产物（不入库）
   ```
   zcat /opt/luntan-backups/luntan-<时间>.sql.gz | docker exec -i luntan-db psql -U luntan -d luntan
   ```
-- 更新上线：本地改完推送源码（tar 排除 node_modules/.next/.env.local/logs/backups/.git）到 `/opt/luntan` → `cd /opt/luntan && docker compose up -d --build`；启动时自动跑未应用的迁移
+- 更新上线：本地改完推送源码（tar 排除 node_modules/.next/.env.local/logs/backups/.git）到 `/opt/luntan` → `cd /opt/luntan && docker compose up -d --build`；启动时自动跑未应用的迁移。注意 tar 只覆盖/新增不删除：本地删过的文件要在 VPS 上手工 `rm`（否则旧文件会留在镜像里导致构建报错）
 - 回滚：`git checkout <旧版本>` 后重新上传并 `docker compose up -d --build`；数据库迁移只追加，数据卷独立，回滚代码不影响数据
 - 生产冒烟（在 VPS 上跑，读 `/opt/luntan/.env`）：`scp scripts/prod-smoke.mjs root@115.89.98.81:/tmp/` → `SMOKE_BASE=https://lt.xn--dlqp70j.top node /tmp/prod-smoke.mjs`（会建少量测试数据并软删；如需彻底清空用 `docker exec luntan-db psql -U luntan -d luntan -c "TRUNCATE replies, topics RESTART IDENTITY CASCADE"`）
 - nginx 关键点：`X-Forwarded-For` 用 `$remote_addr` 覆写（不 append），防止客户端伪造 IP 绕过限流
-- 安全边界：全站口令 + 真实 IP 限流 + Origin 校验；无账号体系，仍属匿名论坛，昵称可冒用
+- 安全边界：真实 IP 限流 + Origin 校验；无账号体系、无发帖口令（任何能访问站点的人都能发帖），昵称可冒用

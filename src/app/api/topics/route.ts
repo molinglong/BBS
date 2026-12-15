@@ -3,7 +3,6 @@ import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { rateLimit } from '@/lib/rateLimit';
 import { generateEditToken, hashToken } from '@/lib/auth';
-import { ensurePass, withPassCookie } from '@/lib/pass';
 import { validateId, validateUsername, validateTitle, validateBody } from '@/lib/validate';
 
 export const runtime = 'nodejs';
@@ -17,9 +16,6 @@ export async function POST(req: NextRequest) {
 
   const data = await readJson(req);
   if (!data) return fail(400, '请求格式错误');
-
-  const pass = ensurePass(req, data);
-  if (!pass.ok) return pass.res;
 
   const categoryId = validateId(data.categoryId);
   if (!categoryId) return fail(400, '请选择板块');
@@ -42,7 +38,7 @@ export async function POST(req: NextRequest) {
        RETURNING id`,
       [categoryId, title.value, body.value, username.value, hashToken(editToken)]
     );
-    return withPassCookie(ok({ id: Number(r.rows[0].id), editToken }, 201), pass.setCookie);
+    return ok({ id: Number(r.rows[0].id), editToken }, 201);
   } catch (e) {
     console.error('[api/topics POST]', e);
     return fail(500, '服务器出错了，请稍后再试');
