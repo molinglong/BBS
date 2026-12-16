@@ -8,6 +8,7 @@ import { hasSensitiveText } from '@/lib/lexicon';
 import { isIpBanned } from '@/lib/bans';
 import { isReadOnly } from '@/lib/settings';
 import { verifyCapRequest } from '@/lib/cap';
+import { createReplyNotifications } from '@/lib/notifications';
 import { notify } from '@/lib/notify';
 import { validateId, validateUsername, validateBody, checkBotSignals } from '@/lib/validate';
 
@@ -146,6 +147,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         [parentId]
       );
       subCount = sc.rows[0].n;
+    }
+
+    if (!pending) {
+      await createReplyNotifications(client, {
+        topicId,
+        replyId: Number(r.rows[0].id),
+        parentId,
+        replyToAuthor,
+        actorUserId: user?.id ?? null,
+        actorName: username.value,
+        body: body.value,
+      });
     }
 
     await client.query('COMMIT');

@@ -8,6 +8,7 @@ import { formatTime } from '@/lib/format';
 import { shortenUA } from '@/lib/ua';
 import AuthorAvatar from '@/components/AuthorAvatar';
 import PasswordForm from '@/components/PasswordForm';
+import PrivacyForm from '@/components/PrivacyForm';
 import SessionsList, { type SessionItem } from '@/components/SessionsList';
 import LogoutUserButton from '@/components/LogoutUserButton';
 
@@ -28,14 +29,21 @@ export default async function AccountSettingsPage() {
   if (!user) redirect('/login');
 
   const currentHash = hashToken(token ?? '');
-  const r = await getPool().query<SessionRow>(
-    `SELECT id, token_hash, ip, user_agent, last_seen
-     FROM user_sessions
-     WHERE user_id = $1 AND NOT revoked AND expires_at > now()
-     ORDER BY last_seen DESC
-     LIMIT 20`,
-    [user.id]
-  );
+  const pool = getPool();
+  const [r, privRes] = await Promise.all([
+    pool.query<SessionRow>(
+      `SELECT id, token_hash, ip, user_agent, last_seen
+       FROM user_sessions
+       WHERE user_id = $1 AND NOT revoked AND expires_at > now()
+       ORDER BY last_seen DESC
+       LIMIT 20`,
+      [user.id]
+    ),
+    pool.query<{ follow_list_visibility: string }>(
+      'SELECT follow_list_visibility FROM users WHERE id = $1',
+      [user.id]
+    ),
+  ]);
   const sessions: SessionItem[] = r.rows.map((row) => ({
     id: Number(row.id),
     current: row.token_hash === currentHash,
@@ -43,6 +51,7 @@ export default async function AccountSettingsPage() {
     ip: row.ip ?? '未知',
     lastSeen: formatTime(row.last_seen),
   }));
+  const followVisibility = privRes.rows[0]?.follow_list_visibility ?? 'public';
 
   return (
     <>
@@ -58,7 +67,7 @@ export default async function AccountSettingsPage() {
         <AuthorAvatar name={user.username} isUser />
         <div>
           <h1 className="page-title">设置</h1>
-          <p className="hint">{user.username} · 管理密码、登录设备与退出登录</p>
+          <p className="hint">{user.username} · 管理密码、隐私、登录设备与退出登录</p>
         </div>
       </div>
 
@@ -66,6 +75,13 @@ export default async function AccountSettingsPage() {
         <h2 className="section-title">修改密码</h2>
         <div style={{ marginTop: 14 }}>
           <PasswordForm />
+        </div>
+      </section>
+
+      <section className="audit-section">
+        <h2 className="section-title">隐私</h2>
+        <div style={{ marginTop: 14 }}>
+          <PrivacyForm initialVisibility={followVisibility} />
         </div>
       </section>
 

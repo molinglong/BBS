@@ -10,6 +10,7 @@ import { isAdminSession } from '@/lib/adminSession';
 import { isIpBanned } from '@/lib/bans';
 import { isReadOnly } from '@/lib/settings';
 import { notify } from '@/lib/notify';
+import { createReplyNotifications } from '@/lib/notifications';
 import {
   ADMIN_COOKIE,
   EDIT_WINDOW_MS,
@@ -68,16 +69,26 @@ async function softDeleteReply(client: PoolClient, replyId: number): Promise<boo
 async function approveReply(client: PoolClient, replyId: number): Promise<'ok' | 'missing'> {
   await client.query('BEGIN');
   try {
-    const r = await client.query<{ topic_id: string; is_pending: boolean }>(
-      'SELECT topic_id, is_pending FROM replies WHERE id = $1 AND NOT is_deleted FOR UPDATE',
+    const r = await client.query<{
+      topic_id: string;
+      is_pending: boolean;
+      parent_id: string | null;
+      reply_to_author: string | null;
+      body: string;
+      author_name: string;
+      user_id: string | null;
+    }>(
+      `SELECT topic_id, is_pending, parent_id, reply_to_author, body, author_name, user_id
+       FROM replies WHERE id = $1 AND NOT is_deleted FOR UPDATE`,
       [replyId]
     );
     if (r.rowCount === 0) {
       await client.query('ROLLBACK');
       return 'missing';
     }
-    const topicId = r.rows[0].topic_id;
-    if (r.rows[0].is_pending) {
+    const row = r.rows[0];
+    const topicId = row.topic_id;
+    if (row.is_pending) {
       await client.query('UPDATE replies SET is_pending = false WHERE id = $1', [replyId]);
       await client.query(
         `UPDATE topics t SET
@@ -86,6 +97,15 @@ async function approveReply(client: PoolClient, replyId: number): Promise<'ok' |
          WHERE t.id = $1`,
         [topicId, replyId]
       );
+      await createReplyNotifications(client, {
+        topicId: Number(topicId),
+        replyId,
+        parentId: row.parent_id === null ? null : Number(row.parent_id),
+        replyToAuthor: row.reply_to_author,
+        actorUserId: row.user_id === null ? null : Number(row.user_id),
+        actorName: row.author_name,
+        body: row.body,
+      });
     }
     await client.query('COMMIT');
     return 'ok';
