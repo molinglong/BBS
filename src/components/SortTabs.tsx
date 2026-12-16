@@ -9,15 +9,29 @@ export default function SortTabs({
   items,
   param = 'sort',
   defaultKey = 'active',
+  params,
 }: {
   basePath: string;
   active: string;
   items: readonly { key: string; label: string }[];
   param?: string;
   defaultKey?: string;
+  params?: Record<string, string | undefined>;
 }) {
   const [open, setOpen] = useState(false);
   const current = items.find((it) => it.key === active) ?? items[0];
+
+  function hrefFor(key: string): string {
+    const q = new URLSearchParams();
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        if (v) q.set(k, v);
+      }
+    }
+    if (key !== defaultKey) q.set(param, key);
+    const s = q.toString();
+    return s ? `${basePath}?${s}` : basePath;
+  }
 
   return (
     <nav className="sort-tabs" aria-label="排序方式">
@@ -36,19 +50,16 @@ export default function SortTabs({
 
       {open && (
         <div className="sort-options">
-          {items.map((it) => {
-            const href = it.key === defaultKey ? basePath : `${basePath}?${param}=${it.key}`;
-            return (
-              <Link
-                key={it.key}
-                href={href}
-                className={`sort-link${active === it.key ? ' is-active' : ''}`}
-                onClick={() => setOpen(false)}
-              >
-                {it.label}
-              </Link>
-            );
-          })}
+          {items.map((it) => (
+            <Link
+              key={it.key}
+              href={hrefFor(it.key)}
+              className={`sort-link${active === it.key ? ' is-active' : ''}`}
+              onClick={() => setOpen(false)}
+            >
+              {it.label}
+            </Link>
+          ))}
         </div>
       )}
     </nav>

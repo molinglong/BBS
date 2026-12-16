@@ -23,14 +23,16 @@ export default async function HomePage({
   const sp = await searchParams;
   const page = Math.max(1, parseInt(sp.page ?? '1', 10) || 1);
   if (page > 10000) notFound();
-  const sort = parseTopicSort(sp.sort);
   const feed = sp.feed === 'following';
+  const sortParam = parseTopicSort(sp.sort);
+  const feedSort = sp.sort ? sortParam : 'new';
+  const effectiveSort = feed ? feedSort : sortParam;
 
   const cookieStore = await cookies();
   const user = await getSessionUser(cookieStore.get(USER_COOKIE)?.value);
 
   const pool = getPool();
-  const [catsRes, allCountRes] = await Promise.all([
+  const [catsRes, allCountRes, followCountRes] = await Promise.all([
     pool.query<Category>(
       `SELECT c.id, c.slug, c.name,
               (SELECT count(*)::int FROM topics t WHERE t.category_id = c.id AND NOT t.is_deleted AND NOT t.is_pending) AS topic_count
@@ -38,35 +40,37 @@ export default async function HomePage({
        ORDER BY c.sort_order, c.id`
     ),
     pool.query<{ n: number }>('SELECT count(*)::int AS n FROM topics WHERE NOT is_deleted AND NOT is_pending'),
+    user
+      ? pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM topics t
+           WHERE NOT t.is_deleted AND NOT t.is_pending
+             AND t.user_id IN (SELECT f.followee_id FROM follows f WHERE f.follower_id = $1)`,
+          [user.id]
+        )
+      : Promise.resolve(null),
   ]);
   const allTotal = allCountRes.rows[0].n;
+  const followTotal = followCountRes?.rows[0].n ?? 0;
 
   let topics: TopicRow[] = [];
   let total = 0;
   let totalPages = 1;
 
   if (feed && user) {
-    const offset = (page - 1) * PAGE_SIZE;
-    const [topicsRes, countRes] = await Promise.all([
+    const [topicsRes] = await Promise.all([
       pool.query<TopicRow>(
         `SELECT t.id, t.title, t.author_name, t.user_id, t.reply_count, t.view_count, t.is_pinned, t.is_locked, t.last_reply_at, t.created_at,
                 c.name AS category_name, c.slug AS category_slug
          FROM topics t JOIN categories c ON c.id = t.category_id
          WHERE NOT t.is_deleted AND NOT t.is_pending
            AND t.user_id IN (SELECT f.followee_id FROM follows f WHERE f.follower_id = $1)
-         ORDER BY t.created_at DESC, t.id DESC
+         ORDER BY ${topicOrderBy(effectiveSort)}
          LIMIT $2 OFFSET $3`,
-        [user.id, PAGE_SIZE, offset]
-      ),
-      pool.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM topics t
-         WHERE NOT t.is_deleted AND NOT t.is_pending
-           AND t.user_id IN (SELECT f.followee_id FROM follows f WHERE f.follower_id = $1)`,
-        [user.id]
+        [user.id, PAGE_SIZE, (page - 1) * PAGE_SIZE]
       ),
     ]);
     topics = topicsRes.rows;
-    total = countRes.rows[0].n;
+    total = followTotal;
     totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
     if (page > totalPages) notFound();
   } else if (!feed) {
@@ -76,7 +80,7 @@ export default async function HomePage({
                 c.name AS category_name, c.slug AS category_slug
          FROM topics t JOIN categories c ON c.id = t.category_id
          WHERE NOT t.is_deleted AND NOT t.is_pending
-         ORDER BY ${topicOrderBy(sort)}
+         ORDER BY ${topicOrderBy(effectiveSort)}
          LIMIT $1 OFFSET $2`,
         [PAGE_SIZE, (page - 1) * PAGE_SIZE]
       ),
@@ -101,28 +105,22 @@ export default async function HomePage({
             <span className="board-tab-count">{c.topic_count}</span>
           </Link>
         ))}
+        {user && (
+          <Link href="/?feed=following" className={`board-tab${feed ? ' is-active' : ''}`}>
+            <span>关注</span>
+            <span className="board-tab-count">{followTotal}</span>
+          </Link>
+        )}
       </nav>
 
       <div className="list-toolbar">
-        <div className="toolbar-left">
-          {feed && user ? (
-            <>
-              <Link href="/" className="feed-toggle is-active" title="点击返回全部帖子">
-                关注
-              </Link>
-              <span className="hint">只看关注的人发的帖子（仅帖子，不含回复，按发布时间）</span>
-            </>
-          ) : (
-            <>
-              <SortTabs basePath="/" active={sort} items={TOPIC_SORTS} />
-              {user && (
-                <Link href="/?feed=following" className="feed-toggle" title="只看关注的人发的帖子">
-                  关注
-                </Link>
-              )}
-            </>
-          )}
-        </div>
+        <SortTabs
+          basePath="/"
+          active={effectiveSort}
+          items={TOPIC_SORTS}
+          defaultKey={feed ? 'new' : 'active'}
+          params={feed ? { feed: 'following' } : undefined}
+        />
         <SearchBox />
       </div>
 
@@ -137,14 +135,18 @@ export default async function HomePage({
         <section>
           <TopicList
             topics={topics}
-            timeBasis={feed ? 'created' : sort === 'new' ? 'created' : 'active'}
+            timeBasis={effectiveSort === 'new' ? 'created' : 'active'}
             emptyText={feed ? '你关注的人还没有发帖。' : undefined}
           />
           <Pagination
             basePath="/"
             page={page}
             totalPages={totalPages}
-            params={feed ? { feed: 'following' } : { sort: sort === 'active' ? undefined : sort }}
+            params={
+              feed
+                ? { feed: 'following', sort: feedSort === 'new' ? undefined : feedSort }
+                : { sort: effectiveSort === 'active' ? undefined : effectiveSort }
+            }
           />
         </section>
       )}
