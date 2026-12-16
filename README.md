@@ -60,7 +60,7 @@ backups/ logs/       运行时产物（不入库）
 
 ## 公网部署（VPS）
 
-- 地址：`https://lt.五羊.top`（punycode `lt.xn--dlqp70j.top`，A 记录指向 VPS `115.89.98.81`，阿里云 DNS 直连，未套 CDN）
+- 地址：`https://lt.五羊.top`（punycode `lt.xn--dlqp70j.top`，A 记录直连 VPS（`<vps-ip>`），阿里云 DNS 直连，未套 CDN）
 - 服务器目录 `/opt/luntan`：`docker-compose.yml`（`luntan-app` + `luntan-db` 两个容器）、`.env`（secrets，600）、`pgdata/`（数据库卷）
 - app 只绑 `127.0.0.1:3458`，由宿主 nginx `/etc/nginx/conf.d/lt.xn--dlqp70j.top.conf` 反代；证书 `/etc/letsencrypt/live/lt.xn--dlqp70j.top/`（certbot webroot + 系统 timer 自动续期）
 - 数据库不对外暴露端口；`restart: unless-stopped` 开机自启
@@ -71,7 +71,7 @@ backups/ logs/       运行时产物（不入库）
   ```
 - 更新上线：本地改完推送源码（tar 排除 node_modules/.next/.env.local/logs/backups/.git）到 `/opt/luntan` → `cd /opt/luntan && docker compose up -d --build`；启动时自动跑未应用的迁移。注意 tar 只覆盖/新增不删除：本地删过的文件要在 VPS 上手工 `rm`（否则旧文件会留在镜像里导致构建报错）
 - 回滚：`git checkout <旧版本>` 后重新上传并 `docker compose up -d --build`；数据库迁移只追加，数据卷独立，回滚代码不影响数据
-- 生产冒烟（在 VPS 上跑，读 `/opt/luntan/.env`）：`scp scripts/prod-smoke.mjs root@115.89.98.81:/tmp/` → `SMOKE_BASE=https://lt.xn--dlqp70j.top node /tmp/prod-smoke.mjs`。测试数据带唯一 marker（脚本开头打印 `SMOKE_MARKER=`），结束只按 marker 定向删除：`docker exec luntan-db psql -U luntan -d luntan -c "DELETE FROM replies WHERE body LIKE '%<marker>%'; DELETE FROM topics WHERE title = '生产冒烟测试帖-<marker>';"`，并可按需清理 `admin_audit WHERE ip IN ('115.89.98.81','local')`
+- 生产冒烟（在 VPS 上跑，读 `/opt/luntan/.env`）：`scp scripts/prod-smoke.mjs root@<vps-ip>:/tmp/` → `SMOKE_BASE=https://lt.xn--dlqp70j.top node /tmp/prod-smoke.mjs`。测试数据带唯一 marker（脚本开头打印 `SMOKE_MARKER=`），结束只按 marker 定向删除：`docker exec luntan-db psql -U luntan -d luntan -c "DELETE FROM replies WHERE body LIKE '%<marker>%'; DELETE FROM topics WHERE title = '生产冒烟测试帖-<marker>';"`，并可按需清理 `admin_audit WHERE ip IN ('<vps-ip>','local')`
 - **运维红线**：严禁对生产库执行 `TRUNCATE` / 清空全表（2026-12-15 事故：部署后清库把用户刚发的帖子清掉了）；每次部署/重建容器前先在 VPS 跑 `/opt/luntan/backup.sh` 留一份快照；备份 cron 现为每天 4:30/10:30/16:30/22:30，保留 28 份
 - nginx 关键点：`X-Forwarded-For` 用 `$remote_addr` 覆写（不 append），防止客户端伪造 IP 绕过限流
 - 安全边界：真实 IP 限流 + Origin 校验；无账号体系、无发帖口令（任何能访问站点的人都能发帖），昵称可冒用

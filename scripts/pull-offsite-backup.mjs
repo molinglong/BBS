@@ -9,7 +9,7 @@ const dir = path.join(root, 'backups-offsite');
 fs.mkdirSync(dir, { recursive: true });
 
 const key = path.join(os.homedir(), '.ssh', 'id_ed25519');
-const remote = 'root@115.89.98.81';
+const remote = `root@${process.env.LUNTAN_VPS_HOST || 'lt.xn--dlqp70j.top'}`;
 const opts = ['-i', key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15'];
 
 const latest = execFileSync(
