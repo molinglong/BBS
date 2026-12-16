@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { generateEditToken, hashToken } from '@/lib/auth';
+import { userFromRequest } from '@/lib/userAuth';
 import { dbRateLimit } from '@/lib/dbLimit';
 import { hasSensitiveText } from '@/lib/lexicon';
 import { isIpBanned } from '@/lib/bans';
@@ -33,20 +34,26 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return fail(500, '服务器出错了，请稍后再试');
   }
 
+  const user = await userFromRequest(req);
+
   const data = await readJson(req);
   if (!data) return fail(400, '请求格式错误');
 
   const bot = checkBotSignals(data);
   if (bot) return fail(400, bot);
 
-  try {
-    if (!(await verifyPow(data.pow))) return fail(400, '人机验证失败，请刷新页面后重试');
-  } catch (e) {
-    console.error('[api/topics replies POST pow]', e);
-    return fail(500, '服务器出错了，请稍后再试');
+  if (!user) {
+    try {
+      if (!(await verifyPow(data.pow))) return fail(400, '人机验证失败，请刷新页面后重试');
+    } catch (e) {
+      console.error('[api/topics replies POST pow]', e);
+      return fail(500, '服务器出错了，请稍后再试');
+    }
   }
 
-  const username = validateUsername(data.authorName);
+  const username = user
+    ? ({ ok: true, value: user.username } as const)
+    : validateUsername(data.authorName);
   if (!username.ok) return fail(400, username.error);
   const body = validateBody(data.body, 5000, '回复内容');
   if (!body.ok) return fail(400, body.error);
@@ -68,7 +75,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   let pending = false;
   try {
-    if (await hasSensitiveText(username.value)) return fail(400, '该用户名不可用，请换一个');
+    if (!user && (await hasSensitiveText(username.value))) return fail(400, '该用户名不可用，请换一个');
     pending = await hasSensitiveText(body.value);
   } catch (e) {
     console.error('[api/topics replies POST lexicon]', e);
@@ -110,10 +117,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     const editToken = generateEditToken();
     const r = await client.query<{ id: string; created_at: Date }>(
-      `INSERT INTO replies (topic_id, parent_id, reply_to_author, body, author_name, edit_token_hash, is_pending, author_ip)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO replies (topic_id, parent_id, reply_to_author, body, author_name, edit_token_hash, is_pending, author_ip, user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING id, created_at`,
-      [topicId, parentId, replyToAuthor, body.value, username.value, hashToken(editToken), pending, ip]
+      [topicId, parentId, replyToAuthor, body.value, username.value, hashToken(editToken), pending, ip, user?.id ?? null]
     );
 
     let replyCount = t.rows[0].reply_count;
@@ -153,6 +160,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         parentId,
         replyToAuthor,
         authorName: username.value,
+        isUser: !!user,
         body: body.value,
         createdAt: r.rows[0].created_at.toISOString(),
         editToken,

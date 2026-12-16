@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { IconCheck, IconTrash } from '@/components/icons';
 
 export default function AdminPendingActions({ type, id }: { type: 'topic' | 'reply'; id: number }) {
   const router = useRouter();
@@ -35,11 +36,11 @@ export default function AdminPendingActions({ type, id }: { type: 'topic' | 'rep
 
   return (
     <div className="admin-actions">
-      <button type="button" className="btn btn-small btn-success" disabled={busy} onClick={() => act('approve')}>
-        通过
+      <button type="button" className="btn btn-small btn-primary" disabled={busy} onClick={() => act('approve')}>
+        <IconCheck /> 通过
       </button>
       <button type="button" className="btn btn-small btn-danger" disabled={busy} onClick={() => act('delete')}>
-        删除
+        <IconTrash /> 删除
       </button>
       {error && <span className="form-error">{error}</span>}
     </div>

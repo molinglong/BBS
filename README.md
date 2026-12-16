@@ -113,6 +113,13 @@ backups/ logs/       运行时产物（不入库）
 - **PoW 人机验证**：发帖/回复/楼中楼提交前前端 `GET /api/challenge` 取随机挑战与难度 `0000`（16 bit），浏览器用纯 JS SHA-256 计算 `sha256(challenge:nonce)` 前 4 位为 0 的 nonce（平均 ~0.3s，无外部依赖），服务端 `verifyPow` 单次消费校验（`pow_challenges` 表，5 分钟有效，重放/错误/缺失均 400）；相关文件 `src/lib/{pow,powClient,sha256}.ts`、`src/app/api/challenge/route.ts`
 - **迁移**：`migrations/005_security_a.sql`
 
+## 图标
+
+- **站点图标**：黑白像素风「B」字标（64 网格手绘，非字体）：`public/favicon.svg`、`public/favicon.ico`（16/32/48）、`public/apple-touch-icon.png`(180)、`public/icon-192.png`、`public/icon-512.png`；`public/manifest.webmanifest` 供安卓添加到桌面；`layout.tsx` 配置 icons/manifest/appleWebApp/themeColor
+- **站内图标**：零依赖内联 SVG 图标集 `src/components/icons.tsx`（24 网格、1.6 stroke、方角、currentColor、`1em` 跟随字号）：加号/编辑/删除/图钉/锁/解锁/勾/回复/齿轮/退出/禁止/暂停/播放/时钟/左右箭头/盾牌/恢复/收件箱
+- 已接入：导航（发新帖+、管理齿轮）、列表与详情状态徽章（置顶/锁定/待审核）、编辑/删除/置顶/锁定/通过审核/回复/楼中楼操作、分页上下页箭头、管理后台按钮与分区标题、空状态
+- 新增图标只用内联 SVG，不引外部图片/字体，CSP 无需改动
+
 ## 分页与排序
 
 - **帖子列表**（首页 `/`、板块 `/c/<slug>`）：20 条/页，上一页/下一页 + 数字页码（`…` 省略）

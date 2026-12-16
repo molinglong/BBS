@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { useRouter } from 'next/navigation';
 import { formatTime } from '@/lib/format';
 import { solvePow } from '@/lib/powClient';
+import { IconReply, IconTrash } from '@/components/icons';
 import ReplyActions from '@/components/ReplyActions';
 
 export type SubReplyItem = {
@@ -230,7 +231,7 @@ export default function FloorReplies(props: Props) {
             className="btn btn-ghost"
             onClick={() => openEditor(null)}
           >
-            回复{total > 0 ? ` (${total})` : ''}
+            <IconReply /> 回复{total > 0 ? ` (${total})` : ''}
           </button>
         )}
         <ReplyActions replyId={props.replyId} body={props.body} isAdmin={props.isAdmin} />
@@ -266,7 +267,7 @@ export default function FloorReplies(props: Props) {
                             className="btn btn-ghost sub-meta-btn"
                             onClick={() => openEditor(c.authorName)}
                           >
-                            回复
+                            <IconReply /> 回复
                           </button>
                         )}
                         {props.isAdmin && (
@@ -276,7 +277,7 @@ export default function FloorReplies(props: Props) {
                             disabled={deletingId === c.id}
                             onClick={() => void onDeleteSub(c.id)}
                           >
-                            {deletingId === c.id ? '删除中…' : '删除'}
+                            {deletingId === c.id ? '删除中…' : <><IconTrash /> 删除</>}
                           </button>
                         )}
                       </div>

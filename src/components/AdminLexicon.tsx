@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { IconPlus } from '@/components/icons';
 
 type Source = { id: string; label: string; enabled: boolean; word_count: number };
 
@@ -67,7 +68,7 @@ export default function AdminLexicon({ sources, customWords }: { sources: Source
             placeholder="输入要补充的词（命中同样进待审）"
           />
           <button type="submit" className="btn btn-small btn-primary" disabled={busy || !word.trim()}>
-            添加
+            <IconPlus /> 添加
           </button>
         </form>
         {customWords.length === 0 ? (

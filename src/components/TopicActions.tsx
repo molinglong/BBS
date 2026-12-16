@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { IconCheck, IconEdit, IconLock, IconPin, IconTrash, IconUnlock } from '@/components/icons';
 
 type Props = {
   topicId: number;
@@ -85,7 +86,7 @@ export default function TopicActions(props: Props) {
             setEditing(true);
           }}
         >
-          编辑
+          <IconEdit /> 编辑
         </button>
       )}
       {props.isAdmin && (
@@ -93,11 +94,11 @@ export default function TopicActions(props: Props) {
           {props.isPending && (
             <button
               type="button"
-              className="btn btn-small btn-success"
+              className="btn btn-small btn-primary"
               disabled={busy}
               onClick={() => onAdminAction('approve')}
             >
-              通过审核
+              <IconCheck /> 通过审核
             </button>
           )}
           <button
@@ -106,7 +107,7 @@ export default function TopicActions(props: Props) {
             disabled={busy}
             onClick={() => onAdminAction(props.isPinned ? 'unpin' : 'pin')}
           >
-            {props.isPinned ? '取消置顶' : '置顶'}
+            <IconPin /> {props.isPinned ? '取消置顶' : '置顶'}
           </button>
           <button
             type="button"
@@ -114,7 +115,7 @@ export default function TopicActions(props: Props) {
             disabled={busy}
             onClick={() => onAdminAction(props.isLocked ? 'unlock' : 'lock')}
           >
-            {props.isLocked ? '解锁' : '锁定'}
+            {props.isLocked ? <IconUnlock /> : <IconLock />} {props.isLocked ? '解锁' : '锁定'}
           </button>
           <button
             type="button"
@@ -122,7 +123,7 @@ export default function TopicActions(props: Props) {
             disabled={busy}
             onClick={() => onAdminAction('delete')}
           >
-            删除
+            <IconTrash /> 删除
           </button>
         </>
       )}

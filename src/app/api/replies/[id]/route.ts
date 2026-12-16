@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import type { PoolClient } from 'pg';
 import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
+import { userFromRequest } from '@/lib/userAuth';
 import { dbRateLimit } from '@/lib/dbLimit';
 import { logAdminAudit } from '@/lib/audit';
 import { hasSensitiveText } from '@/lib/lexicon';
@@ -25,6 +26,7 @@ type ReplyAuthRow = {
   edit_token_hash: string;
   created_at: Date;
   is_deleted: boolean;
+  user_id: string | null;
 };
 
 async function softDeleteReply(client: PoolClient, replyId: number): Promise<boolean> {
@@ -130,8 +132,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     }
   }
 
+  const user = await userFromRequest(req);
   const editToken = typeof data.editToken === 'string' ? data.editToken : '';
-  if (!editToken) return fail(403, '没有权限');
+  if (!user && !editToken) return fail(403, '没有权限');
 
   const pool = getPool();
   try {
@@ -141,18 +144,30 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
 
     const r = await pool.query<ReplyAuthRow>(
-      'SELECT id, topic_id, edit_token_hash, created_at, is_deleted FROM replies WHERE id = $1',
+      'SELECT id, topic_id, edit_token_hash, created_at, is_deleted, user_id FROM replies WHERE id = $1',
       [replyId]
     );
     if (r.rowCount === 0 || r.rows[0].is_deleted) return fail(404, '回复不存在');
     const row = r.rows[0];
-    if (!tokensMatch(editToken, row.edit_token_hash)) return fail(403, '没有权限');
-    if (Date.now() - new Date(row.created_at).getTime() > EDIT_WINDOW_MS) {
-      return fail(403, '已超过 15 分钟，不能再修改');
+
+    const isOwner = !!user && row.user_id !== null && Number(row.user_id) === user.id;
+    if (!isOwner) {
+      if (!editToken || !tokensMatch(editToken, row.edit_token_hash)) return fail(403, '没有权限');
+      if (Date.now() - new Date(row.created_at).getTime() > EDIT_WINDOW_MS) {
+        return fail(403, '已超过 15 分钟，不能再修改');
+      }
     }
 
     if (action === 'delete') {
-      return fail(403, '仅管理员可删除');
+      if (!isOwner) return fail(403, '仅管理员可删除');
+      const client = await pool.connect();
+      try {
+        const deleted = await softDeleteReply(client, replyId);
+        if (!deleted) return fail(404, '回复不存在');
+        return ok();
+      } finally {
+        client.release();
+      }
     }
 
     const body = validateBody(data.body, 5000, '回复内容');

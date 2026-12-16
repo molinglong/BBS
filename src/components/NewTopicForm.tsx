@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { solvePow } from '@/lib/powClient';
+import { IconPlus } from '@/components/icons';
 
 type Category = { id: number; name: string };
 
@@ -144,7 +145,7 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
         <div />
         <div className="form-actions">
           <button type="submit" className="btn btn-primary" disabled={submitting}>
-            {submitting ? '发布中…' : '发布帖子'}
+            <IconPlus /> {submitting ? '发布中…' : '发布帖子'}
           </button>
         </div>
       </div>

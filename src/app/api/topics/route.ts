@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { generateEditToken, hashToken } from '@/lib/auth';
+import { userFromRequest } from '@/lib/userAuth';
 import { dbRateLimit, peekCooldown, setCooldown } from '@/lib/dbLimit';
 import { hasSensitiveText } from '@/lib/lexicon';
 import { isIpBanned } from '@/lib/bans';
@@ -31,22 +32,28 @@ export async function POST(req: NextRequest) {
     return fail(500, '服务器出错了，请稍后再试');
   }
 
+  const user = await userFromRequest(req);
+
   const data = await readJson(req);
   if (!data) return fail(400, '请求格式错误');
 
   const bot = checkBotSignals(data);
   if (bot) return fail(400, bot);
 
-  try {
-    if (!(await verifyPow(data.pow))) return fail(400, '人机验证失败，请刷新页面后重试');
-  } catch (e) {
-    console.error('[api/topics POST pow]', e);
-    return fail(500, '服务器出错了，请稍后再试');
+  if (!user) {
+    try {
+      if (!(await verifyPow(data.pow))) return fail(400, '人机验证失败，请刷新页面后重试');
+    } catch (e) {
+      console.error('[api/topics POST pow]', e);
+      return fail(500, '服务器出错了，请稍后再试');
+    }
   }
 
   const categoryId = validateId(data.categoryId);
   if (!categoryId) return fail(400, '请选择板块');
-  const username = validateUsername(data.authorName);
+  const username = user
+    ? ({ ok: true, value: user.username } as const)
+    : validateUsername(data.authorName);
   if (!username.ok) return fail(400, username.error);
   const title = validateTitle(data.title);
   if (!title.ok) return fail(400, title.error);
@@ -55,7 +62,7 @@ export async function POST(req: NextRequest) {
 
   const pool = getPool();
   try {
-    if (await hasSensitiveText(username.value)) return fail(400, '该用户名不可用，请换一个');
+    if (!user && (await hasSensitiveText(username.value))) return fail(400, '该用户名不可用，请换一个');
     const pending = await hasSensitiveText(`${title.value}\n${body.value}`);
 
     const cat = await pool.query('SELECT id FROM categories WHERE id = $1', [categoryId]);
@@ -63,10 +70,10 @@ export async function POST(req: NextRequest) {
 
     const editToken = generateEditToken();
     const r = await pool.query<{ id: string }>(
-      `INSERT INTO topics (category_id, title, body, author_name, edit_token_hash, is_pending, author_ip)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO topics (category_id, title, body, author_name, edit_token_hash, is_pending, author_ip, user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id`,
-      [categoryId, title.value, body.value, username.value, hashToken(editToken), pending, ip]
+      [categoryId, title.value, body.value, username.value, hashToken(editToken), pending, ip, user?.id ?? null]
     );
     const newId = Number(r.rows[0].id);
     if (pending) {

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { IconPause, IconPlay } from '@/components/icons';
 
 export default function AdminReadonlyToggle({ readOnly }: { readOnly: boolean }) {
   const router = useRouter();
@@ -40,6 +41,7 @@ export default function AdminReadonlyToggle({ readOnly }: { readOnly: boolean })
         disabled={busy}
         onClick={toggle}
       >
+        {readOnly ? <IconPlay /> : <IconPause />}
         {busy ? '处理中…' : readOnly ? '恢复正常发帖' : '开启只读维护'}
       </button>
       {error && <span className="form-error">{error}</span>}

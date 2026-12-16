@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { IconBan, IconCheck } from '@/components/icons';
 
 export type BanItem = { ip: string; reason: string; created_at: string; expires_at: string | null };
 
@@ -91,7 +92,7 @@ export default function AdminBans({ bans }: { bans: BanItem[] }) {
           style={{ maxWidth: 180 }}
         />
         <button type="submit" className="btn btn-small btn-primary" disabled={busy || !ip.trim()}>
-          封禁 IP
+          <IconBan /> 封禁 IP
         </button>
       </form>
       {error && <p className="form-error">{error}</p>}
@@ -110,7 +111,7 @@ export default function AdminBans({ bans }: { bans: BanItem[] }) {
               </div>
               <div className="admin-actions">
                 <button type="button" className="btn btn-small" disabled={busy} onClick={() => remove(b.ip)}>
-                  解封
+                  <IconCheck /> 解封
                 </button>
               </div>
             </div>

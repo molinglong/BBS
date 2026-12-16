@@ -13,6 +13,7 @@ import ReplyForm from '@/components/ReplyForm';
 import TopicActions from '@/components/TopicActions';
 import FloorReplies, { type SubReplyItem } from '@/components/FloorReplies';
 import ScrollToReplyButton from '@/components/ScrollToReplyButton';
+import { IconClock, IconLock, IconPin } from '@/components/icons';
 
 export const dynamic = 'force-dynamic';
 
@@ -175,9 +176,21 @@ export default async function TopicPage({
         <header className="tb-title-bar">
           <h1 className="tb-title">
             <span>{topic.title}</span>
-            {topic.is_pending && <span className="badge badge-warn">待审核</span>}
-            {topic.is_pinned && <span className="badge badge-pin">置顶</span>}
-            {topic.is_locked && <span className="badge badge-info">锁定</span>}
+            {topic.is_pending && (
+              <span className="badge badge-warn">
+                <IconClock /> 待审核
+              </span>
+            )}
+            {topic.is_pinned && (
+              <span className="badge badge-pin">
+                <IconPin /> 置顶
+              </span>
+            )}
+            {topic.is_locked && (
+              <span className="badge">
+                <IconLock /> 锁定
+              </span>
+            )}
           </h1>
           <div className="tb-stats mono">
             <span>{topic.view_count + 1} 浏览</span>
@@ -274,7 +287,7 @@ export default async function TopicPage({
       />
 
       {topic.is_locked ? (
-        <div className="notice notice-info tb-notice-bottom">帖子已锁定，不能再回复。</div>
+        <div className="notice tb-notice-bottom">帖子已锁定，不能再回复。</div>
       ) : topic.is_deleted ? (
         <div className="notice notice-danger tb-notice-bottom">帖子已删除，不能再回复。</div>
       ) : readOnly ? (

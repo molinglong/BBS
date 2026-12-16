@@ -1,5 +1,7 @@
 'use client';
 
+import { IconReply } from '@/components/icons';
+
 export default function ScrollToReplyButton() {
   function onClick() {
     const el = document.getElementById('rf-body') as HTMLTextAreaElement | null;
@@ -11,7 +13,7 @@ export default function ScrollToReplyButton() {
 
   return (
     <button type="button" className="btn btn-ghost" onClick={onClick}>
-      回复
+      <IconReply /> 回复
     </button>
   );
 }

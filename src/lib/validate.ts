@@ -66,6 +66,13 @@ export function validateBody(input: unknown, max: number, label: string): Result
   return { ok: true, value: v };
 }
 
+export function validatePassword(input: unknown): Result<string> {
+  if (typeof input !== 'string') return { ok: false, error: '请输入密码' };
+  if (input.length < 8) return { ok: false, error: '密码至少 8 位' };
+  if (input.length > 128) return { ok: false, error: '密码最多 128 位' };
+  return { ok: true, value: input };
+}
+
 export function checkBotSignals(data: Record<string, unknown>): string | null {
   if (typeof data.hp !== 'string' || data.hp.length > 0) return '请求无效';
   if (typeof data.elapsedMs !== 'number' || !Number.isFinite(data.elapsedMs) || data.elapsedMs < 800) {

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { IconChevronLeft, IconChevronRight } from '@/components/icons';
 
 function pageItems(page: number, total: number): (number | 'gap')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
@@ -39,7 +40,15 @@ export default function Pagination({
   const pad = (n: number) => String(n).padStart(2, '0');
   return (
     <nav className="pagination" aria-label="分页">
-      {page > 1 ? <Link href={href(page - 1)}>← 上一页</Link> : <span className="disabled">← 上一页</span>}
+      {page > 1 ? (
+        <Link href={href(page - 1)}>
+          <IconChevronLeft /> 上一页
+        </Link>
+      ) : (
+        <span className="disabled">
+          <IconChevronLeft /> 上一页
+        </span>
+      )}
       <span className="page-nums">
         {pageItems(page, totalPages).map((it, i) =>
           it === 'gap' ? (
@@ -61,7 +70,15 @@ export default function Pagination({
       <span className="page-info">
         {pad(page)} / {pad(totalPages)}
       </span>
-      {page < totalPages ? <Link href={href(page + 1)}>下一页 →</Link> : <span className="disabled">下一页 →</span>}
+      {page < totalPages ? (
+        <Link href={href(page + 1)}>
+          下一页 <IconChevronRight />
+        </Link>
+      ) : (
+        <span className="disabled">
+          下一页 <IconChevronRight />
+        </span>
+      )}
     </nav>
   );
 }

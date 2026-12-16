@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { formatTime } from '@/lib/format';
+import { IconInbox, IconLock, IconPin } from '@/components/icons';
 
 export type TopicRow = {
   id: string;
@@ -23,7 +24,11 @@ export default function TopicList({
   timeBasis?: 'active' | 'created';
 }) {
   if (topics.length === 0) {
-    return <div className="empty">这里还没有帖子，来发第一帖吧。</div>;
+    return (
+      <div className="empty">
+        <IconInbox /> 这里还没有帖子，来发第一帖吧。
+      </div>
+    );
   }
   const timeHeader = timeBasis === 'created' ? '发布' : '更新';
   return (
@@ -48,8 +53,16 @@ export default function TopicList({
                   <Link href={`/t/${t.id}`} className={`topic-title${t.is_pinned ? ' is-pinned' : ''}`}>
                     {t.title}
                   </Link>
-                  {t.is_pinned && <span className="badge badge-pin">置顶</span>}
-                  {t.is_locked && <span className="badge badge-info">锁定</span>}
+                  {t.is_pinned && (
+                    <span className="badge badge-pin">
+                      <IconPin /> 置顶
+                    </span>
+                  )}
+                  {t.is_locked && (
+                    <span className="badge">
+                      <IconLock /> 锁定
+                    </span>
+                  )}
                 </div>
                 <div className="topic-mobile-meta">
                   <span>{t.category_name}</span>

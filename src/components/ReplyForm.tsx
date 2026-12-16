@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { solvePow } from '@/lib/powClient';
+import { IconReply } from '@/components/icons';
 
 const REPLIES_PER_PAGE = 20;
 
@@ -111,7 +112,7 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
         {error && <p className="form-error">{error}</p>}
         <div className="form-actions">
           <button type="submit" className="btn btn-primary" disabled={submitting}>
-            {submitting ? '发送中…' : '提交回复'}
+            <IconReply /> {submitting ? '发送中…' : '提交回复'}
           </button>
         </div>
       </div>

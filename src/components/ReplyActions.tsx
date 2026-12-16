@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { IconEdit, IconTrash } from '@/components/icons';
 
 type Props = { replyId: number; body: string; isAdmin: boolean };
 
@@ -74,12 +75,12 @@ export default function ReplyActions(props: Props) {
             setEditing(true);
           }}
         >
-          编辑
+          <IconEdit /> 编辑
         </button>
       )}
       {canDelete && !editing && (
         <button type="button" className="btn btn-small btn-ghost btn-danger-text" disabled={busy} onClick={onDelete}>
-          删除
+          <IconTrash /> 删除
         </button>
       )}
       {editing && (

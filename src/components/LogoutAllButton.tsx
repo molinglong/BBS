@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { IconLogout } from '@/components/icons';
 
 export default function LogoutAllButton() {
   const router = useRouter();
@@ -25,7 +26,7 @@ export default function LogoutAllButton() {
 
   return (
     <button type="button" className="btn btn-small" disabled={busy} onClick={onClick}>
-      退出所有设备
+      <IconLogout /> 退出所有设备
     </button>
   );
 }

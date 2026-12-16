@@ -14,6 +14,7 @@ import AdminBans, { type BanItem } from '@/components/AdminBans';
 import AdminIpActions from '@/components/AdminIpActions';
 import LogoutButton from '@/components/LogoutButton';
 import LogoutAllButton from '@/components/LogoutAllButton';
+import { IconBan, IconClock, IconGear, IconShield } from '@/components/icons';
 
 export const dynamic = 'force-dynamic';
 
@@ -148,7 +149,7 @@ export default async function AdminPage() {
 
       <section className="pending-section">
         <h2 className="section-title">
-          待审核{pendingCount > 0 ? <span className="section-count"> {pendingCount}</span> : null}
+          <IconClock /> 待审核{pendingCount > 0 ? <span className="section-count"> {pendingCount}</span> : null}
         </h2>
         {pendingCount === 0 ? (
           <div className="empty">暂无待审核内容。</div>
@@ -221,7 +222,7 @@ export default async function AdminPage() {
                 <div className="admin-meta">
                   {t.is_deleted && <span className="badge badge-danger">已删除</span>}
                   {t.is_pinned && <span className="badge badge-pin">置顶</span>}
-                  {t.is_locked && <span className="badge badge-info">锁定</span>}
+                  {t.is_locked && <span className="badge">锁定</span>}
                   <span>{t.category_name}</span>
                   <span>·</span>
                   <span>{t.author_name}</span>
@@ -254,7 +255,9 @@ export default async function AdminPage() {
       </section>
 
       <section className="audit-section">
-        <h2 className="section-title">封禁 IP</h2>
+        <h2 className="section-title">
+          <IconBan /> 封禁 IP
+        </h2>
         <p className="hint" style={{ marginTop: 10 }}>
           封禁后该 IP 无法发帖、回复、编辑；「清内容」会软删除该 IP 发布的全部帖子与回复。发帖 IP 记录保留 30 天后自动清除。
         </p>
@@ -262,7 +265,9 @@ export default async function AdminPage() {
       </section>
 
       <section className="audit-section">
-        <h2 className="section-title">敏感词库</h2>
+        <h2 className="section-title">
+          <IconShield /> 敏感词库
+        </h2>
         <p className="hint" style={{ marginTop: 10 }}>
           启用中的词库命中后内容进待审；用户名命中直接拒绝。修改立即生效。
         </p>
@@ -272,7 +277,9 @@ export default async function AdminPage() {
       </section>
 
       <section className="audit-section">
-        <h2 className="section-title">最近管理操作</h2>
+        <h2 className="section-title">
+          <IconGear /> 最近管理操作
+        </h2>
         {auditRes.rows.length === 0 ? (
           <div className="empty">暂无记录。</div>
         ) : (

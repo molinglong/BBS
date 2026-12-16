@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { IconBan, IconTrash } from '@/components/icons';
 
 export default function AdminIpActions({ ip }: { ip: string }) {
   const router = useRouter();
@@ -45,10 +46,10 @@ export default function AdminIpActions({ ip }: { ip: string }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
       <button type="button" className="btn btn-small" disabled={busy} onClick={ban}>
-        封禁 IP
+        <IconBan /> 封禁 IP
       </button>
       <button type="button" className="btn btn-small btn-danger" disabled={busy} onClick={clean}>
-        清内容
+        <IconTrash /> 清内容
       </button>
       {error && <span className="form-error">{error}</span>}
     </span>

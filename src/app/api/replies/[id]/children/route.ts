@@ -16,6 +16,7 @@ type SubReplyRow = {
   body: string;
   created_at: Date;
   updated_at: Date;
+  user_id: string | null;
 };
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const curPage = Math.min(page, totalPages);
 
     const rowsRes = await pool.query<SubReplyRow>(
-      `SELECT id, author_name, reply_to_author, body, created_at, updated_at
+      `SELECT id, author_name, reply_to_author, body, created_at, updated_at, user_id
        FROM replies
        WHERE parent_id = $1 AND NOT is_deleted AND NOT is_pending
        ORDER BY created_at ASC, id ASC
@@ -59,6 +60,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       items: rowsRes.rows.map((r) => ({
         id: Number(r.id),
         authorName: r.author_name,
+        userId: r.user_id === null ? null : Number(r.user_id),
         replyToAuthor: r.reply_to_author,
         body: r.body,
         createdAt: r.created_at.toISOString(),

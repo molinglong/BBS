@@ -9,19 +9,11 @@
   --inv-bg: #000000;
   --inv-fg: #ffffff;
 
-  /* 强对比语义状态色（全填实色，无浅色） */
+  /* 强对比语义状态色（仅红黄实色 + 统一 1px 纯黑边框） */
   --warn-bg: #fde047;
   --warn-fg: #000000;
-  --warn-border: #000000;
   --danger-bg: #dc2626;
   --danger-fg: #ffffff;
-  --danger-border: #dc2626;
-  --success-bg: #16a34a;
-  --success-fg: #ffffff;
-  --success-border: #16a34a;
-  --info-bg: #1d4ed8;
-  --info-fg: #ffffff;
-  --info-border: #1d4ed8;
 
   --font-sans: 'Hiragino Kaku Gothic ProN', 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei',
     -apple-system, BlinkMacSystemFont, sans-serif;
@@ -205,27 +197,14 @@ a:hover {
   text-underline-offset: 4px;
 }
 
-.btn-success {
-  background: var(--success-bg);
-  border-color: var(--success-border);
-  color: var(--success-fg);
-  font-weight: 600;
-}
-
-.btn-success:hover {
-  background: #15803d;
-  border-color: #15803d;
-  color: var(--success-fg);
-}
-
 .btn-danger {
-  border-color: var(--danger-border);
+  border-color: var(--rule);
   color: var(--danger-bg);
   background: var(--bg);
 }
 
 .btn-danger:hover {
-  border-color: var(--danger-border);
+  border-color: var(--rule);
   background: var(--danger-bg);
   color: var(--danger-fg);
 }
@@ -437,29 +416,15 @@ a:hover {
 
 .badge-warn {
   background: var(--warn-bg);
-  border-color: var(--warn-border);
+  border-color: var(--rule);
   color: var(--warn-fg);
   font-weight: 700;
 }
 
 .badge-danger {
   background: var(--danger-bg);
-  border-color: var(--danger-border);
+  border-color: var(--rule);
   color: var(--danger-fg);
-  font-weight: 600;
-}
-
-.badge-info {
-  background: var(--info-bg);
-  border-color: var(--info-border);
-  color: var(--info-fg);
-  font-weight: 600;
-}
-
-.badge-success {
-  background: var(--success-bg);
-  border-color: var(--success-border);
-  color: var(--success-fg);
   font-weight: 600;
 }
 
@@ -1077,7 +1042,7 @@ textarea:focus {
 .form-error {
   margin: 0;
   padding: 10px 14px;
-  border: 1px solid var(--danger-border);
+  border: 1px solid var(--rule);
   background: var(--danger-bg);
   color: var(--danger-fg);
   font-size: 13px;
@@ -1137,26 +1102,14 @@ textarea:focus {
 
 .notice-warn {
   background: var(--warn-bg);
-  border-color: var(--warn-border);
+  border-color: var(--rule);
   color: var(--warn-fg);
 }
 
 .notice-danger {
   background: var(--danger-bg);
-  border-color: var(--danger-border);
+  border-color: var(--rule);
   color: var(--danger-fg);
-}
-
-.notice-info {
-  background: var(--info-bg);
-  border-color: var(--info-border);
-  color: var(--info-fg);
-}
-
-.notice-success {
-  background: var(--success-bg);
-  border-color: var(--success-border);
-  color: var(--success-fg);
 }
 
 .empty {

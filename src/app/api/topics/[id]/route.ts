@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
+import { userFromRequest } from '@/lib/userAuth';
 import { dbRateLimit } from '@/lib/dbLimit';
 import { logAdminAudit } from '@/lib/audit';
 import { hasSensitiveText } from '@/lib/lexicon';
@@ -33,6 +34,7 @@ type TopicAuthRow = {
   edit_token_hash: string;
   created_at: Date;
   is_deleted: boolean;
+  user_id: string | null;
 };
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -62,8 +64,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     }
   }
 
+  const user = await userFromRequest(req);
   const editToken = typeof data.editToken === 'string' ? data.editToken : '';
-  if (!editToken) return fail(403, '没有权限');
+  if (!user && !editToken) return fail(403, '没有权限');
 
   try {
     if (await isIpBanned(ip)) return fail(403, '你已被禁止发言');
@@ -72,18 +75,27 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
 
     const r = await pool.query<TopicAuthRow>(
-      'SELECT id, edit_token_hash, created_at, is_deleted FROM topics WHERE id = $1',
+      'SELECT id, edit_token_hash, created_at, is_deleted, user_id FROM topics WHERE id = $1',
       [topicId]
     );
     if (r.rowCount === 0 || r.rows[0].is_deleted) return fail(404, '帖子不存在');
     const row = r.rows[0];
-    if (!tokensMatch(editToken, row.edit_token_hash)) return fail(403, '没有权限');
-    if (Date.now() - new Date(row.created_at).getTime() > EDIT_WINDOW_MS) {
-      return fail(403, '已超过 15 分钟，不能再修改');
+
+    const isOwner = !!user && row.user_id !== null && Number(row.user_id) === user.id;
+    if (!isOwner) {
+      if (!editToken || !tokensMatch(editToken, row.edit_token_hash)) return fail(403, '没有权限');
+      if (Date.now() - new Date(row.created_at).getTime() > EDIT_WINDOW_MS) {
+        return fail(403, '已超过 15 分钟，不能再修改');
+      }
     }
 
     if (action === 'delete') {
-      return fail(403, '仅管理员可删除');
+      if (!isOwner) return fail(403, '仅管理员可删除');
+      await pool.query(
+        'UPDATE topics SET is_deleted = true, updated_at = now() WHERE id = $1 AND is_deleted = false',
+        [topicId]
+      );
+      return ok();
     }
 
     const title = validateTitle(data.title);
