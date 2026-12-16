@@ -84,6 +84,8 @@ export default function TopicActions(props: Props) {
           type="button"
           className="btn btn-ghost"
           disabled={busy}
+          title="编辑"
+          aria-label="编辑"
           onClick={() => {
             setTitle(props.title);
             setBody(props.body);
@@ -91,7 +93,7 @@ export default function TopicActions(props: Props) {
             setEditing(true);
           }}
         >
-          <IconEdit /> 编辑
+          <IconEdit />
         </button>
       )}
       {props.isAdmin && !editing && (
@@ -99,28 +101,34 @@ export default function TopicActions(props: Props) {
           {props.isPending && (
             <button
               type="button"
-              className="btn btn-small btn-primary"
+              className="btn btn-ghost"
               disabled={busy}
+              title="通过审核"
+              aria-label="通过审核"
               onClick={() => onAction('approve')}
             >
-              <IconCheck /> 通过审核
+              <IconCheck />
             </button>
           )}
           <button
             type="button"
             className="btn btn-ghost"
             disabled={busy}
+            title={props.isPinned ? '取消置顶' : '置顶'}
+            aria-label={props.isPinned ? '取消置顶' : '置顶'}
             onClick={() => onAction(props.isPinned ? 'unpin' : 'pin')}
           >
-            <IconPin /> {props.isPinned ? '取消置顶' : '置顶'}
+            <IconPin />
           </button>
           <button
             type="button"
             className="btn btn-ghost"
             disabled={busy}
+            title={props.isLocked ? '解锁' : '锁定'}
+            aria-label={props.isLocked ? '解锁' : '锁定'}
             onClick={() => onAction(props.isLocked ? 'unlock' : 'lock')}
           >
-            {props.isLocked ? <IconUnlock /> : <IconLock />} {props.isLocked ? '解锁' : '锁定'}
+            {props.isLocked ? <IconUnlock /> : <IconLock />}
           </button>
         </>
       )}
@@ -129,9 +137,11 @@ export default function TopicActions(props: Props) {
           type="button"
           className="btn btn-ghost btn-danger-text"
           disabled={busy}
+          title="删除"
+          aria-label="删除"
           onClick={() => onAction('delete')}
         >
-          <IconTrash /> 删除
+          <IconTrash />
         </button>
       )}
       {editing && (

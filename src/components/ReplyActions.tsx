@@ -71,18 +71,27 @@ export default function ReplyActions(props: Props) {
           type="button"
           className="btn btn-small btn-ghost"
           disabled={busy}
+          title="编辑"
+          aria-label="编辑"
           onClick={() => {
             setBody(props.body);
             setError('');
             setEditing(true);
           }}
         >
-          <IconEdit /> 编辑
+          <IconEdit />
         </button>
       )}
       {canDelete && !editing && (
-        <button type="button" className="btn btn-small btn-ghost btn-danger-text" disabled={busy} onClick={onDelete}>
-          <IconTrash /> 删除
+        <button
+          type="button"
+          className="btn btn-small btn-ghost btn-danger-text"
+          disabled={busy}
+          title="删除"
+          aria-label="删除"
+          onClick={onDelete}
+        >
+          <IconTrash />
         </button>
       )}
       {editing && (

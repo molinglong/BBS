@@ -12,8 +12,8 @@ export default function ScrollToReplyButton() {
   }
 
   return (
-    <button type="button" className="btn btn-ghost" onClick={onClick}>
-      <IconReply /> 回复
+    <button type="button" className="btn btn-ghost" onClick={onClick} title="回复" aria-label="回复">
+      <IconReply />
     </button>
   );
 }

@@ -184,3 +184,33 @@ export function IconInbox(props: IconProps) {
     </Svg>
   );
 }
+
+export function IconHome(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3 11l9-7 9 7" />
+      <path d="M5 10v10h14V10" />
+      <path d="M10 20v-6h4v6" />
+    </Svg>
+  );
+}
+
+export function IconLogin(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M13 4h6v16h-6" />
+      <path d="M4 12h11" />
+      <path d="M11 8l4 4-4 4" />
+    </Svg>
+  );
+}
+
+export function IconUserPlus(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="9" cy="8" r="4" />
+      <path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5" />
+      <path d="M19 6v6M16 9h6" />
+    </Svg>
+  );
+}

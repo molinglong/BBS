@@ -244,8 +244,10 @@ export default function FloorReplies(props: Props) {
             type="button"
             className="btn btn-ghost"
             onClick={() => openEditor(null)}
+            title={total > 0 ? `回复（${total}）` : '回复'}
+            aria-label="回复"
           >
-            <IconReply /> 回复{total > 0 ? ` (${total})` : ''}
+            <IconReply />
           </button>
         )}
         <ReplyActions
