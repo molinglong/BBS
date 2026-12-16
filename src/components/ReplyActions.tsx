@@ -87,6 +87,7 @@ export default function ReplyActions(props: Props) {
       )}
       {editing && (
         <form className="inline-edit" onSubmit={onSaveEdit}>
+          <p className="inline-edit-title">编辑回复</p>
           <textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}

@@ -709,15 +709,54 @@ a:hover {
 
 .inline-edit {
   width: 100%;
-  margin-top: 12px;
+  flex: 1 1 100%;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--rule);
+  background: #fafafa;
   text-align: left;
 }
 
+.inline-edit-title {
+  margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.inline-edit input[type='text'],
 .inline-edit textarea {
   width: 100%;
+  background: #ffffff;
+}
+
+.inline-edit textarea {
+  resize: vertical;
+  min-height: 120px;
+}
+
+.inline-edit .form-actions {
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.tb-tail:has(.inline-edit) {
+  align-items: stretch;
+}
+
+.topic-actions:has(.inline-edit),
+.reply-actions:has(.inline-edit) {
+  flex: 1 1 100%;
+}
+
+.tb-tail:has(.inline-edit) .tb-tail-meta {
+  flex: 1 1 100%;
+  justify-content: flex-end;
 }
 
 .tb-notice-bottom {
@@ -1554,4 +1593,12 @@ textarea:focus {
   .nav-auth {
     max-width: 92px;
   }
+
+  .inline-edit {
+    padding: 12px;
+  }
+}
+
+.tb-tail:has(.inline-edit) > :not(.topic-actions):not(.reply-actions):not(.tb-tail-meta) {
+  display: none;
 }

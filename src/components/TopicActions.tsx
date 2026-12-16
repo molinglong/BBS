@@ -94,7 +94,7 @@ export default function TopicActions(props: Props) {
           <IconEdit /> 编辑
         </button>
       )}
-      {props.isAdmin && (
+      {props.isAdmin && !editing && (
         <>
           {props.isPending && (
             <button
@@ -136,6 +136,7 @@ export default function TopicActions(props: Props) {
       )}
       {editing && (
         <form className="inline-edit" onSubmit={onSaveEdit}>
+          <p className="inline-edit-title">编辑帖子</p>
           <div className="field">
             <label htmlFor="te-title">标题</label>
             <input
