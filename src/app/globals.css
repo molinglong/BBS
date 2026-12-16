@@ -2295,3 +2295,41 @@ cap-widget {
     align-items: flex-start;
   }
 }
+
+/* =========================================================
+   Author profile entry links
+   ========================================================= */
+.author-link {
+  color: inherit;
+}
+
+.author-link:hover {
+  text-decoration: none;
+}
+
+a.tb-author-name.author-link:hover,
+.author-link:hover .sub-author,
+.author-link:hover > span:last-child {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.author-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.author-entry > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tb-author-col .author-link,
+.sub-item > .author-link {
+  display: inline-flex;
+  flex-shrink: 0;
+}

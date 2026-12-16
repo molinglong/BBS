@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatTime } from '@/lib/format';
 import CapModal, { type CapModalHandle } from '@/components/CapModal';
@@ -274,14 +275,38 @@ export default function FloorReplies(props: Props) {
                 const isOp = c.authorName === props.topicAuthor;
                 return (
                   <div key={c.id} id={`reply-${c.id}`} className="sub-item">
-                    <AuthorAvatar
-                      name={c.authorName}
-                      isUser={c.userId !== null}
-                      className={`sub-avatar${isOp ? ' is-op' : ''}`}
-                    />
+                    {c.userId !== null ? (
+                      <Link
+                        href={`/u/${encodeURIComponent(c.authorName)}`}
+                        className="author-link"
+                        title={`查看 ${c.authorName} 的主页`}
+                      >
+                        <AuthorAvatar
+                          name={c.authorName}
+                          isUser
+                          className={`sub-avatar${isOp ? ' is-op' : ''}`}
+                        />
+                      </Link>
+                    ) : (
+                      <AuthorAvatar
+                        name={c.authorName}
+                        isUser={false}
+                        className={`sub-avatar${isOp ? ' is-op' : ''}`}
+                      />
+                    )}
                     <div className="sub-main">
                       <div className="sub-line">
-                        <span className="sub-author">{c.authorName}</span>
+                        {c.userId !== null ? (
+                          <Link
+                            href={`/u/${encodeURIComponent(c.authorName)}`}
+                            className="sub-author author-link"
+                            title={`查看 ${c.authorName} 的主页`}
+                          >
+                            {c.authorName}
+                          </Link>
+                        ) : (
+                          <span className="sub-author">{c.authorName}</span>
+                        )}
                         {isOp && <span className="badge badge-op sub-op-badge">楼主</span>}
                         {c.replyToAuthor && <span className="sub-reply-to">回复 @{c.replyToAuthor}</span>}
                         <span className="sub-body-text">：{c.body}</span>

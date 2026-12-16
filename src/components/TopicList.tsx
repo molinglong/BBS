@@ -70,16 +70,42 @@ export default function TopicList({
                   <span>{t.category_name}</span>
                   <span>·</span>
                   <span className="author-inline">
-                    <AuthorAvatar name={t.author_name} isUser={!!t.user_id} className="avatar-xs" />
-                    {t.author_name}
+                    {t.user_id ? (
+                      <Link
+                        href={`/u/${encodeURIComponent(t.author_name)}`}
+                        className="author-entry author-link"
+                        title={`查看 ${t.author_name} 的主页`}
+                      >
+                        <AuthorAvatar name={t.author_name} isUser className="avatar-xs" />
+                        <span>{t.author_name}</span>
+                      </Link>
+                    ) : (
+                      <>
+                        <AuthorAvatar name={t.author_name} isUser={false} className="avatar-xs" />
+                        <span>{t.author_name}</span>
+                      </>
+                    )}
                   </span>
                   <span>·</span>
                   <span className="mono">{formatTime(tTime)}</span>
                 </div>
               </div>
               <div className="topic-col-author author-inline">
-                <AuthorAvatar name={t.author_name} isUser={!!t.user_id} className="avatar-xs" />
-                <span>{t.author_name}</span>
+                {t.user_id ? (
+                  <Link
+                    href={`/u/${encodeURIComponent(t.author_name)}`}
+                    className="author-entry author-link"
+                    title={`查看 ${t.author_name} 的主页`}
+                  >
+                    <AuthorAvatar name={t.author_name} isUser className="avatar-xs" />
+                    <span>{t.author_name}</span>
+                  </Link>
+                ) : (
+                  <>
+                    <AuthorAvatar name={t.author_name} isUser={false} className="avatar-xs" />
+                    <span>{t.author_name}</span>
+                  </>
+                )}
               </div>
               <div
                 className={`topic-col-replies${t.reply_count === 0 ? ' is-zero' : t.reply_count >= 10 ? ' is-hot' : ''}`}

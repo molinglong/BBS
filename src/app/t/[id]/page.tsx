@@ -212,8 +212,28 @@ export default async function TopicPage({
         {/* 1楼：主贴 */}
         <article className="tb-floor">
           <div className="tb-author-col">
-            <AuthorAvatar name={topic.author_name} isUser={!!topic.user_id} className="tb-avatar is-op" />
-            <div className="tb-author-name">{topic.author_name}</div>
+            {topic.user_id ? (
+              <Link
+                href={`/u/${encodeURIComponent(topic.author_name)}`}
+                className="author-link"
+                title={`查看 ${topic.author_name} 的主页`}
+              >
+                <AuthorAvatar name={topic.author_name} isUser className="tb-avatar is-op" />
+              </Link>
+            ) : (
+              <AuthorAvatar name={topic.author_name} isUser={false} className="tb-avatar is-op" />
+            )}
+            {topic.user_id ? (
+              <Link
+                href={`/u/${encodeURIComponent(topic.author_name)}`}
+                className="tb-author-name author-link"
+                title={`查看 ${topic.author_name} 的主页`}
+              >
+                {topic.author_name}
+              </Link>
+            ) : (
+              <div className="tb-author-name">{topic.author_name}</div>
+            )}
             <span className="badge badge-op">楼主</span>
           </div>
           <div className="tb-content-col">
@@ -266,12 +286,32 @@ export default async function TopicPage({
           return (
             <article key={r.id} id={`reply-${r.id}`} className="tb-floor">
               <div className="tb-author-col">
-                <AuthorAvatar
-                  name={r.author_name}
-                  isUser={!!r.user_id}
-                  className={`tb-avatar${isOp ? ' is-op' : ''}`}
-                />
-                <div className="tb-author-name">{r.author_name}</div>
+                {r.user_id ? (
+                  <Link
+                    href={`/u/${encodeURIComponent(r.author_name)}`}
+                    className="author-link"
+                    title={`查看 ${r.author_name} 的主页`}
+                  >
+                    <AuthorAvatar name={r.author_name} isUser className={`tb-avatar${isOp ? ' is-op' : ''}`} />
+                  </Link>
+                ) : (
+                  <AuthorAvatar
+                    name={r.author_name}
+                    isUser={false}
+                    className={`tb-avatar${isOp ? ' is-op' : ''}`}
+                  />
+                )}
+                {r.user_id ? (
+                  <Link
+                    href={`/u/${encodeURIComponent(r.author_name)}`}
+                    className="tb-author-name author-link"
+                    title={`查看 ${r.author_name} 的主页`}
+                  >
+                    {r.author_name}
+                  </Link>
+                ) : (
+                  <div className="tb-author-name">{r.author_name}</div>
+                )}
                 {isOp && <span className="badge badge-op">楼主</span>}
               </div>
               <div className="tb-content-col">
