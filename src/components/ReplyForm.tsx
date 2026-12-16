@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { solvePow } from '@/lib/powClient';
+import CapModal, { type CapModalHandle } from '@/components/CapModal';
 import { IconReply } from '@/components/icons';
 import AuthorAvatar from '@/components/AuthorAvatar';
 
@@ -23,6 +23,7 @@ export default function ReplyForm({
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const startedAt = useRef(0);
+  const capRef = useRef<CapModalHandle | null>(null);
   const isUser = !!currentUsername;
 
   useEffect(() => {
@@ -38,11 +39,8 @@ export default function ReplyForm({
     setNotice('');
     setSubmitting(true);
     try {
-      const pow = isUser ? null : await solvePow().catch(() => null);
-      if (!isUser && !pow) {
-        setError('人机验证失败，请重试');
-        return;
-      }
+      const capToken = await capRef.current?.ask();
+      if (!capToken) return;
       const res = await fetch(`/api/topics/${topicId}/replies`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -51,7 +49,7 @@ export default function ReplyForm({
           body,
           hp,
           elapsedMs: Date.now() - startedAt.current,
-          pow,
+          capToken,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -87,7 +85,6 @@ export default function ReplyForm({
           <div className="auth-identity">
             <AuthorAvatar name={currentUsername} isUser className="avatar-sm" />
             <span>{currentUsername}</span>
-            <span className="hint">已登录，免人机验证</span>
           </div>
         ) : (
           <div className="form-control-narrow">
@@ -104,7 +101,7 @@ export default function ReplyForm({
             />
           </div>
         )}
-        <div>
+        <div className="reply-composer">
           <textarea
             id="rf-body"
             value={body}
@@ -117,10 +114,16 @@ export default function ReplyForm({
             }}
             maxLength={5000}
             rows={4}
-            placeholder="写下你的回复……（Ctrl+Enter 发送）"
+            placeholder="写下你的回复……"
             aria-label="回复内容"
             required
           />
+          <div className="reply-composer-bar">
+            <span className="reply-composer-hint mono">Ctrl+Enter 发送</span>
+            <button type="submit" className="btn btn-primary btn-small" disabled={submitting}>
+              <IconReply /> {submitting ? '发送中…' : '提交回复'}
+            </button>
+          </div>
         </div>
         <div className="hp-field" aria-hidden="true">
           <label htmlFor="rf-hp">网站</label>
@@ -128,12 +131,8 @@ export default function ReplyForm({
         </div>
         {notice && <p className="notice notice-warn">{notice}</p>}
         {error && <p className="form-error">{error}</p>}
-        <div className="form-actions">
-          <button type="submit" className="btn btn-primary" disabled={submitting}>
-            <IconReply /> {submitting ? '发送中…' : '提交回复'}
-          </button>
-        </div>
       </div>
+      <CapModal ref={capRef} />
     </form>
   );
 }

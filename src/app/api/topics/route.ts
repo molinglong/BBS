@@ -7,7 +7,7 @@ import { dbRateLimit, peekCooldown, setCooldown } from '@/lib/dbLimit';
 import { hasSensitiveText } from '@/lib/lexicon';
 import { isIpBanned } from '@/lib/bans';
 import { isReadOnly } from '@/lib/settings';
-import { verifyPow } from '@/lib/pow';
+import { verifyCapRequest } from '@/lib/cap';
 import { notify } from '@/lib/notify';
 import { validateId, validateUsername, validateTitle, validateBody, checkBotSignals } from '@/lib/validate';
 
@@ -40,15 +40,6 @@ export async function POST(req: NextRequest) {
   const bot = checkBotSignals(data);
   if (bot) return fail(400, bot);
 
-  if (!user) {
-    try {
-      if (!(await verifyPow(data.pow))) return fail(400, '人机验证失败，请刷新页面后重试');
-    } catch (e) {
-      console.error('[api/topics POST pow]', e);
-      return fail(500, '服务器出错了，请稍后再试');
-    }
-  }
-
   const categoryId = validateId(data.categoryId);
   if (!categoryId) return fail(400, '请选择板块');
   const username = user
@@ -59,6 +50,13 @@ export async function POST(req: NextRequest) {
   if (!title.ok) return fail(400, title.error);
   const body = validateBody(data.body, 10000, '内容');
   if (!body.ok) return fail(400, body.error);
+
+  try {
+    if (!(await verifyCapRequest(req, data.capToken))) return fail(400, '人机验证失败，请刷新页面后重试');
+  } catch (e) {
+    console.error('[api/topics POST cap]', e);
+    return fail(500, '服务器出错了，请稍后再试');
+  }
 
   const pool = getPool();
   try {

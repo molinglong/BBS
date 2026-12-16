@@ -224,11 +224,13 @@ export default async function TopicPage({
                 topicId={topicId}
                 title={topic.title}
                 body={topic.body}
+                createdAt={topic.created_at.toISOString()}
                 isAdmin={isAdmin}
                 isOwner={isTopicOwner}
                 isPinned={topic.is_pinned}
                 isLocked={topic.is_locked}
                 isPending={topic.is_pending}
+                readOnly={readOnly}
                 redirectOnDelete
               />
               <div className="tb-tail-meta mono">
@@ -284,10 +286,12 @@ export default async function TopicPage({
                     authorIsUser={!!r.user_id}
                     authorIsOwner={isReplyOwner}
                     body={r.body}
+                    createdAtIso={r.created_at.toISOString()}
                     createdAtText={formatTime(r.created_at)}
                     edited={wasEdited(r.created_at, r.updated_at)}
                     isAdmin={isAdmin}
                     canReply={canReply}
+                    readOnly={readOnly}
                     currentUsername={currentUser?.username ?? null}
                     currentUserId={currentUserId}
                     initialChildren={sub?.items ?? []}

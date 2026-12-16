@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
     await deleteRateLimit(ipKey);
     await deleteRateLimit(userKey);
 
-    const token = await createUserSession(Number(row.id));
+    const token = await createUserSession(Number(row.id), { ip, ua: req.headers.get('user-agent') ?? '' });
     const res = NextResponse.json({ ok: true, username: row.username });
     res.cookies.set(USER_COOKIE, token, {
       httpOnly: true,

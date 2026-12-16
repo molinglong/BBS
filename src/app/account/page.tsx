@@ -46,6 +46,9 @@ export default async function AccountPage() {
             {stats ? `注册于 ${formatTime(stats.created_at)} · ${stats.topic_count} 帖 · ${stats.reply_count} 回复` : null}
           </p>
         </div>
+        <Link href="/account/settings" className="btn btn-ghost btn-small">
+          设置
+        </Link>
         <LogoutUserButton />
       </div>
 

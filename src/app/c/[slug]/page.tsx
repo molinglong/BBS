@@ -4,6 +4,7 @@ import { getPool } from '@/db';
 import TopicList, { type TopicRow } from '@/components/TopicList';
 import Pagination from '@/components/Pagination';
 import SortTabs from '@/components/SortTabs';
+import SearchBox from '@/components/SearchBox';
 import { TOPIC_SORTS, parseTopicSort, topicOrderBy } from '@/lib/sort';
 
 export const dynamic = 'force-dynamic';
@@ -78,7 +79,10 @@ export default async function CategoryPage({
         ))}
       </nav>
 
-      <SortTabs basePath={`/c/${category.slug}`} active={sort} items={TOPIC_SORTS} />
+      <div className="list-toolbar">
+        <SortTabs basePath={`/c/${category.slug}`} active={sort} items={TOPIC_SORTS} />
+        <SearchBox />
+      </div>
 
       <section>
         <TopicList topics={topicsRes.rows} timeBasis={sort === 'new' ? 'created' : 'active'} />

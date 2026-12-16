@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatTime } from '@/lib/format';
-import { solvePow } from '@/lib/powClient';
+import CapModal, { type CapModalHandle } from '@/components/CapModal';
 import { IconReply, IconTrash } from '@/components/icons';
 import AuthorAvatar from '@/components/AuthorAvatar';
 import ReplyActions from '@/components/ReplyActions';
@@ -26,10 +26,12 @@ type Props = {
   authorIsUser: boolean;
   authorIsOwner: boolean;
   body: string;
+  createdAtIso: string;
   createdAtText: string;
   edited: boolean;
   isAdmin: boolean;
   canReply: boolean;
+  readOnly?: boolean;
   currentUsername: string | null;
   currentUserId: number | null;
   initialChildren: SubReplyItem[];
@@ -59,6 +61,7 @@ export default function FloorReplies(props: Props) {
 
   const startedAt = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const capRef = useRef<CapModalHandle | null>(null);
   const isUser = !!props.currentUsername;
 
   useEffect(() => {
@@ -119,11 +122,8 @@ export default function FloorReplies(props: Props) {
     setNotice('');
     setSubmitting(true);
     try {
-      const pow = isUser ? null : await solvePow().catch(() => null);
-      if (!isUser && !pow) {
-        setError('人机验证失败，请重试');
-        return;
-      }
+      const capToken = await capRef.current?.ask();
+      if (!capToken) return;
       const res = await fetch(`/api/topics/${props.topicId}/replies`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -134,7 +134,7 @@ export default function FloorReplies(props: Props) {
           body: draft,
           hp,
           elapsedMs: Date.now() - startedAt.current,
-          pow,
+          capToken,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -253,8 +253,10 @@ export default function FloorReplies(props: Props) {
         <ReplyActions
           replyId={props.replyId}
           body={props.body}
+          createdAt={props.createdAtIso}
           isAdmin={props.isAdmin}
           isOwner={props.authorIsOwner}
+          readOnly={props.readOnly}
         />
         <div className="tb-tail-meta mono">
           <span>{props.floor}楼</span>
@@ -445,6 +447,7 @@ export default function FloorReplies(props: Props) {
                 />
               </div>
               {error && <p className="form-error">{error}</p>}
+              <CapModal ref={capRef} />
             </form>
           )}
         </div>

@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 
 const ENV_FILE = process.env.ENV_FILE || '/opt/luntan/.env';
 const env = {};
@@ -8,26 +7,17 @@ for (const line of fs.readFileSync(ENV_FILE, 'utf8').split(/\r?\n/)) {
   if (m) env[m[1]] = m[2];
 }
 const BASE = process.env.SMOKE_BASE || 'http://127.0.0.1:3458';
+const SMOKE_TOKEN = env.CAP_SMOKE_TOKEN || process.env.CAP_SMOKE_TOKEN || '';
+if (!SMOKE_TOKEN) {
+  console.error('CAP_SMOKE_TOKEN missing in', ENV_FILE);
+  process.exit(1);
+}
 const RUN = 'smk' + Math.random().toString(36).slice(2, 8);
 const TITLE = `生产冒烟测试帖-${RUN}`;
 const REPLY = `生产冒烟回复-${RUN}`;
 const SENS_REPLY = `敏感回复 0000-qq.cn ${RUN}`;
 console.log(`SMOKE_MARKER=${RUN}`);
 console.log(`SMOKE_CLEANUP_SQL=DELETE FROM topics WHERE title = '${TITLE}'; DELETE FROM replies WHERE body LIKE '%${RUN}%';`);
-
-const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-async function solvePow() {
-  const res = await fetch(BASE + '/api/challenge');
-  const data = await res.json().catch(() => ({}));
-  if (!data?.ok || !data.challenge) throw new Error('challenge failed');
-  for (let n = 0; n < 2_000_000; n++) {
-    const nonce = String(n);
-    if (sha256(`${data.challenge}:${nonce}`).startsWith(data.difficulty || '0000')) {
-      return { challenge: data.challenge, nonce };
-    }
-  }
-  throw new Error('pow failed');
-}
 
 let pass = 0;
 let failed = 0;
@@ -45,16 +35,13 @@ async function api(p, { method = 'GET', body, cookie, headers = {} } = {}) {
   let payload = body;
   if (body !== undefined && typeof body === 'object' && !Array.isArray(body)) {
     payload = { hp: '', elapsedMs: 1500, ...body };
-    const needsPow = method === 'POST' && (/^\/api\/topics$/.test(p) || /^\/api\/topics\/\d+\/replies$/.test(p));
-    if (needsPow && payload.pow === undefined) {
-      payload = { ...payload, pow: await solvePow() };
-    }
   }
   const res = await fetch(BASE + p, {
     method,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(cookie ? { Cookie: cookie } : {}),
+      'x-luntan-smoke': SMOKE_TOKEN,
       ...headers,
     },
     body: body !== undefined ? JSON.stringify(payload) : undefined,
@@ -95,6 +82,9 @@ check('Permissions-Policy present', hdr('permissions-policy').includes('camera=(
 check('X-Frame-Options DENY', hdr('x-frame-options') === 'DENY');
 const homeText = await home.text();
 check('home sort tabs present', ['最新回复', '最新发布', '回复最多', '浏览最多'].every((s) => homeText.includes(s)));
+check('home search box present', homeText.includes('class="search-box') && homeText.includes('action="/search"'));
+const searchRes = await fetch(BASE + '/search?q=' + encodeURIComponent('测试'));
+check('search page 200', searchRes.status === 200 && (await searchRes.text()).includes('搜索'));
 
 let r = await api('/api/topics', {
   method: 'POST',
@@ -102,6 +92,19 @@ let r = await api('/api/topics', {
   headers: { Origin: 'https://evil.example' },
 });
 check('cross-origin 403', r.status === 403);
+
+const noCap = await fetch(BASE + '/api/topics', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ categoryId: 1, authorName: 't', title: '标题测试', body: 'x', hp: '', elapsedMs: 1500 }),
+});
+check('post without cap token rejected 400', noCap.status === 400);
+const capChal = await fetch(BASE + '/api/cap/challenge', { method: 'POST' });
+const capChalJson = await capChal.json().catch(() => ({}));
+check(
+  'cap challenge endpoint ok',
+  capChal.status === 200 && typeof capChalJson.token === 'string' && capChalJson.format === 2 && Array.isArray(capChalJson.challenges)
+);
 
 r = await api('/api/topics', {
   method: 'POST',

@@ -13,7 +13,10 @@ function sweep() {
     .query("DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'")
     .catch(() => {});
   pool
-    .query("DELETE FROM pow_challenges WHERE expires_at < now() - interval '1 hour'")
+    .query("DELETE FROM cap_nonces WHERE expires_at < now()")
+    .catch(() => {});
+  pool
+    .query("DELETE FROM cap_tokens WHERE expires_at < now()")
     .catch(() => {});
   pool
     .query("UPDATE topics SET author_ip = NULL WHERE author_ip IS NOT NULL AND created_at < now() - interval '30 days'")

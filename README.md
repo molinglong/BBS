@@ -70,6 +70,7 @@ backups/ logs/       运行时产物（不入库）
   zcat /opt/luntan-backups/luntan-<时间>.sql.gz | docker exec -i luntan-db psql -U luntan -d luntan
   ```
 - 更新上线：本地改完推送源码（tar 排除 node_modules/.next/.env.local/logs/backups/.git）到 `/opt/luntan` → `cd /opt/luntan && docker compose up -d --build`；启动时自动跑未应用的迁移。注意 tar 只覆盖/新增不删除：本地删过的文件要在 VPS 上手工 `rm`（否则旧文件会留在镜像里导致构建报错）
+- 人机验证（Cap）env：`/opt/luntan/.env` 需新增 `CAP_SECRET`（`openssl rand -hex 32`，≥32 位，所有实例一致）与 `CAP_SMOKE_TOKEN`（`openssl rand -hex 24`，给 `prod-smoke.mjs` 的 `x-luntan-smoke` 免验证头用，留空则该脚本拒绝运行）；`docker-compose.yml` 已透传这两个变量；求解器 WASM 等静态资源在 `public/cap/`，随镜像 `COPY public` 进容器，不依赖 jsDelivr
 - 回滚：`git checkout <旧版本>` 后重新上传并 `docker compose up -d --build`；数据库迁移只追加，数据卷独立，回滚代码不影响数据
 - 生产冒烟（在 VPS 上跑，读 `/opt/luntan/.env`）：`scp scripts/prod-smoke.mjs root@<vps-ip>:/tmp/` → `SMOKE_BASE=https://lt.xn--dlqp70j.top node /tmp/prod-smoke.mjs`。测试数据带唯一 marker（脚本开头打印 `SMOKE_MARKER=`），结束只按 marker 定向删除：`docker exec luntan-db psql -U luntan -d luntan -c "DELETE FROM replies WHERE body LIKE '%<marker>%'; DELETE FROM topics WHERE title = '生产冒烟测试帖-<marker>';"`，并可按需清理 `admin_audit WHERE ip IN ('<vps-ip>','local')`
 - **运维红线**：严禁对生产库执行 `TRUNCATE` / 清空全表（2026-12-15 事故：部署后清库把用户刚发的帖子清掉了）；每次部署/重建容器前先在 VPS 跑 `/opt/luntan/backup.sh` 留一份快照；备份 cron 现为每天 4:30/10:30/16:30/22:30，保留 28 份
@@ -104,21 +105,40 @@ backups/ logs/       运行时产物（不入库）
 - **词库更新**：替换 `lexicon/files` 与 `manifest.json` 后跑 `node scripts/import-lexicon.mjs`（或重建容器自动检测 hash）；来源 `enabled` 状态只在首次插入时取 manifest，之后以管理端开关为准
 - **迁移**：`migrations/003_lexicon.sql`（`is_pending` 列、词库相关表）
 
-## 安全 A 组加固（应急 / 封禁 / 会话 / 提醒 / PoW）
+## 安全 A 组加固（应急 / 封禁 / 会话 / 提醒）
 
 - **应急只读开关**：`/admin` 顶部「开启只读维护」/「恢复正常发帖」（也可 `.env` 设 `FORUM_READONLY=1` 强制）；开启后发帖/回复/编辑全部 403，`/new` 与帖子页显示维护提示；设置存 `site_settings.readonly`
 - **发帖 IP 记录 + 封禁 + 清理**：`topics.author_ip` / `replies.author_ip`（仅管理员可见，30 天后自动置空）；`ip_bans` 表（永久或按小时）；被禁 IP 发帖/回复/编辑返回 403；`/admin`「封禁 IP」区可手动封禁/解封，每条帖子/待审项旁有「封禁 IP」「清内容」（软删除该 IP 全部帖子与回复并重算回复数）；接口 `/api/admin/ipban`（POST/DELETE）、`/api/admin/ip-clean`、`/api/admin/settings`
 - **管理员会话可吊销**：cookie 改为随机 token，服务端 `admin_sessions` 表存哈希 + 12h 过期；`/admin` 顶部「退出所有设备」清空全部会话（`POST /api/admin/logout {all:true}`）；升级后旧 cookie 全部失效需重新登录
 - **提醒 webhook**：`.env` 设 `NOTIFY_WEBHOOK_URL`（钉钉/飞书群机器人地址，留空不发送）→ 待审新帖/回复/编辑、管理后台连续 5 次口令错误锁定、`backup.sh` 备份失败或磁盘 ≥85% 时会推送文本消息
-- **PoW 人机验证**：发帖/回复/楼中楼提交前前端 `GET /api/challenge` 取随机挑战与难度 `0000`（16 bit），浏览器用纯 JS SHA-256 计算 `sha256(challenge:nonce)` 前 4 位为 0 的 nonce（平均 ~0.3s，无外部依赖），服务端 `verifyPow` 单次消费校验（`pow_challenges` 表，5 分钟有效，重放/错误/缺失均 400）；相关文件 `src/lib/{pow,powClient,sha256}.ts`、`src/app/api/challenge/route.ts`
 - **迁移**：`migrations/005_security_a.sql`
+
+## 人机验证（Cap）
+
+- **方案**：自托管开源 [Cap](https://github.com/tiagozip/cap)（Apache-2.0）：服务端无状态库 `capjs-core`（`generateChallenge` / `validateChallenge`，HMAC 签名 JWT 挑战，内置 HashWX PoW + instrumentation 真实浏览器检测），前端 `cap-widget` Web Component；不需要额外容器
+- **强制范围**：发帖、回复、楼中楼、注册 —— **无论是否登录一律必须通过**（2026-12-16 起登录用户不再豁免；旧自研 SHA-256 PoW 已整体移除：`/api/challenge`、`pow_challenges` 表、`src/lib/{pow,powClient,sha256}.ts`）
+- **流程**：表单不常驻显示验证框；点击「发布/发送/注册」且原生校验通过后，`CapModal`（`src/components/CapModal.tsx`）自动弹出对话框并自动开始验证（内嵌 `<CapWidget>`：`src/components/CapWidget.tsx`，`data-cap-api-endpoint="/api/cap/"`、`data-cap-lang="zh-cn"`），**验证通过才发送请求**；取消 / Esc / 点遮罩则不发请求；验证失败弹窗内可「重试」或「取消」。widget `POST /api/cap/challenge` 领取挑战（`format: 2`：`hashwx` + `instrumentation`；`scope=ip:<客户端IP>` 绑定 IP；`blockAutomatedBrowsers: true` 拦截无头/自动化浏览器；`?wasm=0` 降级 `sha256-pow`），本地 WASM 求解后 `POST /api/cap/redeem` 换一次性 token（`${id}:${secret}`，20 分钟有效）；`src/lib/cap.ts` 用 `cap_nonces`（防重放）与 `cap_tokens`（键为 `sha256(secret)`）落库，写接口 `verifyCapRequest` 单次消费校验，缺失/无效/重放均 400「人机验证失败，请刷新页面后重试」
+- **静态资源自托管**（国内不依赖 jsDelivr）：`public/cap/{cap_wasm_bg.wasm,hashwx.wasm,pako_inflate.min.js}`（来源 `@cap.js/wasm@0.0.8`、`pako@2.1.0`，留在 devDependencies 仅作版本记录）；`CapWidget.tsx` 在动态 `import('cap-widget')` 前设置 `CAP_CUSTOM_WASM_URL` / `CAP_CUSTOM_HASHWX_URL` / `CAP_PAKO_URL`
+- **CSP**（`next.config.ts`）：`script-src` 增加 `'wasm-unsafe-eval'`，新增 `worker-src 'self' blob:`（widget 用 blob Worker 求解；instrumentation 用 srcdoc iframe，现有 `'unsafe-inline'` 已放行）；`connect-src 'self'` 不变
+- **env**：`CAP_SECRET`（必需，≥32 字节随机串）、`CAP_SMOKE_TOKEN`（可选，≥16 字节；冒烟脚本带 `x-luntan-smoke` 头免验证，留空禁用）；本机 `.env.local` 已生成，VPS `/opt/luntan/.env` 部署前需补上
+- **构建**：`next.config.ts` 设 `serverExternalPackages: ['esbuild']`（`capjs-core` 用 esbuild 压缩 instrumentation 脚本，原生二进制包无法被 Turbopack 打包；运行期缺失时库内自动降级，不影响求解）
+- **冒烟**：`smoke.mjs` 直接向 `cap_tokens` 插入测试 token 走真实消费路径（覆盖缺失/无效/重放、登录用户无 token 被拒、`/api/cap/challenge` 与 `/api/cap/redeem` 检查）；`prod-smoke.mjs` 通过 `x-luntan-smoke` 头（读 `/opt/luntan/.env` 的 `CAP_SMOKE_TOKEN`，缺失则退出）
+- **迁移**：`migrations/007_cap.sql`（`cap_nonces`、`cap_tokens`，并删除旧 `pow_challenges` 表）
 
 ## 图标
 
 - **站点图标**：黑白像素风「B」字标（64 网格手绘，非字体）：`public/favicon.svg`、`public/favicon.ico`（16/32/48）、`public/apple-touch-icon.png`(180)、`public/icon-192.png`、`public/icon-512.png`；`public/manifest.webmanifest` 供安卓添加到桌面；`layout.tsx` 配置 icons/manifest/appleWebApp/themeColor
-- **站内图标**：零依赖内联 SVG 图标集 `src/components/icons.tsx`（24 网格、1.6 stroke、方角、currentColor、`1em` 跟随字号）：加号/编辑/删除/图钉/锁/解锁/勾/回复/齿轮/退出/禁止/暂停/播放/时钟/左右箭头/盾牌/恢复/收件箱
-- 已接入：导航（发新帖+、管理齿轮）、列表与详情状态徽章（置顶/锁定/待审核）、编辑/删除/置顶/锁定/通过审核/回复/楼中楼操作、分页上下页箭头、管理后台按钮与分区标题、空状态
+- **站内图标**：零依赖内联 SVG 图标集 `src/components/icons.tsx`（24 网格、1.6 stroke、方角、currentColor、`1em` 跟随字号）：加号/编辑/删除/图钉/锁/解锁/勾/回复/齿轮/退出/禁止/暂停/播放/时钟/左右箭头/盾牌/恢复/收件箱/搜索/首页/登录/注册
+- 已接入：导航（首页、登录、注册、发新帖+、管理齿轮）、列表与详情状态徽章（置顶/锁定/待审核）、编辑/删除/置顶/锁定/通过审核/回复/楼中楼操作、分页上下页箭头、管理后台按钮与分区标题、空状态；帖子楼层与主楼尾部操作按钮为纯图标（带 title/aria-label 悬浮与无障碍提示）
 - 新增图标只用内联 SVG，不引外部图片/字体，CSP 无需改动
+
+## 搜索
+
+- **入口**：首页 / 板块页排序栏右侧搜索框（`src/components/SearchBox.tsx`），回车或点「搜索」提交到 `/search?q=...`；结果页顶部也有大搜索框
+- **范围**：帖子标题、正文、作者名、回复/楼中楼内容；按帖子聚合，一条回复命中只展示对应帖子一条
+- **排序与展示**：标题命中排最前，其余按最后回复时间倒序；每页 20 条分页（保留 `q` 参数）；关键词 `<mark>` 反色高亮；正文命中显示上下文片段；仅回复命中显示「回复中命中 + 回复者 + 片段」；作者命中标注（作者）；空关键词/无结果有提示；`page` 超界 404
+- **防滥用**：关键词去首尾空白并截断 50 字；`% _ !` 通配符转义（`ILIKE ... ESCAPE '!'`）；按 IP 限流 30 次/分钟（`search:<ip>`，DB 持久化）；只用参数化查询
+- **实现**：`src/app/search/page.tsx`
 
 ## 分页与排序
 
@@ -140,3 +160,4 @@ backups/ logs/       运行时产物（不入库）
 - **管理**：`/admin`「用户」区可禁用/启用（禁用即吊销全部会话）、重置密码（同时吊销会话）；`POST /api/admin/users`（`action: ban|unban|reset`），写 `admin_audit`
 - **限流**：登录用户发帖/回复仍按 IP 限流（`topic:*` / `reply:*`）；注册 `reg:min|hr:<ip>`
 - **迁移**：`migrations/006_users.sql`（`users`、`user_sessions`、`topics/replies.user_id`）
+- **设置页（2026-12-16）**：`/account/settings`（入口：`/account` 头部「设置」）——修改密码（校验当前密码，改后吊销其他设备会话、当前会话保留；限流 `pwchange:<uid>` 10 次/10 分钟）、登录设备列表（`user_sessions` 新增 `id`/`ip`/`user_agent`，迁移 `007_user_sessions_meta.sql`；UA 用 `src/lib/ua.ts` 简化为「浏览器 · 系统」）、退出其他设备/退出单个设备（`POST /api/auth/sessions`，`action: revoke|revoke-others`）、退出当前设备；接口 `POST /api/auth/password`

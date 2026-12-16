@@ -12,17 +12,20 @@ for (const line of fs.readFileSync(path.join(root, '.env.local'), 'utf8').split(
 
 const BASE = process.env.SMOKE_BASE || 'http://127.0.0.1:3457';
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-async function solvePow() {
-  const res = await fetch(BASE + '/api/challenge');
-  const data = await res.json().catch(() => ({}));
-  if (!data?.ok || !data.challenge) throw new Error('challenge failed');
-  for (let n = 0; n < 2_000_000; n++) {
-    const nonce = String(n);
-    if (sha256(`${data.challenge}:${nonce}`).startsWith(data.difficulty || '0000')) {
-      return { challenge: data.challenge, nonce };
-    }
-  }
-  throw new Error('pow failed');
+async function issueCapToken() {
+  const id = crypto.randomBytes(8).toString('hex');
+  const secret = crypto.randomBytes(15).toString('hex');
+  const tokenKey = `${id}:${sha256(secret)}`;
+  await db.query(
+    `INSERT INTO cap_tokens (token_key, expires_at) VALUES ($1, now() + interval '10 minutes')`,
+    [tokenKey]
+  );
+  return `${id}:${secret}`;
+}
+function cookieFrom(res, name) {
+  const all = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+  const c = all.find((x) => x.startsWith(name + '='));
+  return c ? c.split(';')[0] : '';
 }
 let pass = 0;
 let failed = 0;
@@ -39,11 +42,11 @@ function check(name, cond, extra = '') {
 async function api(p, { method = 'GET', body, cookie, headers = {} } = {}) {
   let payload = body;
   if (body !== undefined && typeof body === 'object' && !Array.isArray(body)) {
-    const { __skipPow, ...rest } = body;
+    const { __skipCap, ...rest } = body;
     payload = { hp: '', elapsedMs: 1500, ...rest };
-    const needsPow = method === 'POST' && (/^\/api\/topics$/.test(p) || /^\/api\/topics\/\d+\/replies$/.test(p));
-    if (needsPow && payload.pow === undefined && !__skipPow) {
-      payload = { ...payload, pow: await solvePow() };
+    const needsCap = method === 'POST' && (/^\/api\/topics$/.test(p) || /^\/api\/topics\/\d+\/replies$/.test(p) || /^\/api\/auth\/register$/.test(p));
+    if (needsCap && payload.capToken === undefined && !__skipCap) {
+      payload = { ...payload, capToken: await issueCapToken() };
     }
   }
   const res = await fetch(BASE + p, {
@@ -429,44 +432,79 @@ try {
     await api(`/api/topics/${id}`, { method: 'PATCH', body: { action: 'delete' }, cookie: adminCookie });
   }
 
-  // 18. security A: PoW / readonly / ipban+ip-clean / admin session revoke
+  // 18. security A: Cap / readonly / ipban+ip-clean / admin session revoke
   r = await api('/api/topics', {
     method: 'POST',
-    body: { categoryId: cat.id, authorName: 'powtest', title: '无pow测试帖', body: 'x', __skipPow: true },
+    body: { categoryId: cat.id, authorName: 'captest', title: '无验证测试帖', body: 'x', __skipCap: true },
     headers: { 'x-forwarded-for': '198.51.100.31' },
   });
-  check('missing pow rejected 400', r.status === 400 && String(r.data?.error).includes('人机验证'), JSON.stringify(r.data));
+  check('missing cap token rejected 400', r.status === 400 && String(r.data?.error).includes('人机验证'), JSON.stringify(r.data));
 
-  const chalRes = await (await fetch(BASE + '/api/challenge')).json();
-  check('challenge endpoint ok', chalRes.ok === true && /^[a-f0-9]{32}$/.test(chalRes.challenge) && chalRes.difficulty === '0000');
-  let badNonce = '0';
-  for (let n = 0; n < 100; n++) {
-    if (!sha256(`${chalRes.challenge}:${n}`).startsWith('0000')) {
-      badNonce = String(n);
-      break;
-    }
-  }
+  const chalRes = await (await fetch(BASE + '/api/cap/challenge', { method: 'POST' })).json();
+  check(
+    'cap challenge endpoint returns v2 puzzle',
+    typeof chalRes.token === 'string' &&
+      chalRes.format === 2 &&
+      Array.isArray(chalRes.challenges) &&
+      chalRes.challenges.some((c) => c.protocol === 'hashwx') &&
+      chalRes.challenges.some((c) => c.protocol === 'instrumentation'),
+    JSON.stringify(chalRes).slice(0, 200)
+  );
+  const redeemBad = await (
+    await fetch(BASE + '/api/cap/redeem', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: chalRes.token, solutions: [1, 2, 3, 4] }),
+    })
+  ).json();
+  check('cap redeem rejects wrong solution', redeemBad.success === false, JSON.stringify(redeemBad));
+
   r = await api('/api/topics', {
     method: 'POST',
-    body: { categoryId: cat.id, authorName: 'powtest', title: '错pow测试帖', body: 'x', hp: '', elapsedMs: 1500, pow: { challenge: chalRes.challenge, nonce: badNonce } },
+    body: { categoryId: cat.id, authorName: 'captest', title: '错验证测试帖', body: 'x', hp: '', elapsedMs: 1500, capToken: '0000000000000000:000000000000000000000000000000', __skipCap: true },
     headers: { 'x-forwarded-for': '198.51.100.32' },
   });
-  check('invalid pow rejected 400', r.status === 400 && String(r.data?.error).includes('人机验证'), JSON.stringify(r.data));
+  check('invalid cap token rejected 400', r.status === 400 && String(r.data?.error).includes('人机验证'), JSON.stringify(r.data));
 
-  const goodPow = await solvePow();
+  const goodCap = await issueCapToken();
   r = await api('/api/topics', {
     method: 'POST',
-    body: { categoryId: cat.id, authorName: 'powtest', title: '重放pow测试帖', body: 'x', hp: '', elapsedMs: 1500, pow: goodPow },
+    body: { categoryId: cat.id, authorName: 'captest', title: '重放验证测试帖', body: 'x', hp: '', elapsedMs: 1500, capToken: goodCap, __skipCap: true },
     headers: { 'x-forwarded-for': '198.51.100.33' },
   });
-  check('valid pow creates topic 201', r.status === 201, JSON.stringify(r.data));
-  const powTopicId = r.data?.id;
+  check('valid cap token creates topic 201', r.status === 201, JSON.stringify(r.data));
+  const capTopicId = r.data?.id;
   r = await api('/api/topics', {
     method: 'POST',
-    body: { categoryId: cat.id, authorName: 'powtest', title: '重放pow测试帖2', body: 'x', hp: '', elapsedMs: 1500, pow: goodPow },
+    body: { categoryId: cat.id, authorName: 'captest', title: '重放验证测试帖2', body: 'x', hp: '', elapsedMs: 1500, capToken: goodCap, __skipCap: true },
     headers: { 'x-forwarded-for': '198.51.100.35' },
   });
-  check('replayed pow rejected 400', r.status === 400 && String(r.data?.error).includes('人机验证'), JSON.stringify(r.data));
+  check('replayed cap token rejected 400', r.status === 400 && String(r.data?.error).includes('人机验证'), JSON.stringify(r.data));
+
+  const capRegName = `captest_${Math.random().toString(36).slice(2, 8)}`;
+  r = await api('/api/auth/register', {
+    method: 'POST',
+    body: { username: capRegName, password: 'smoke-pass-1234' },
+    headers: { 'x-forwarded-for': '198.51.100.36' },
+  });
+  check('register with cap token 200 ok', r.status === 200 && r.data?.ok === true, JSON.stringify(r.data));
+  const capUserCookie = cookieFrom(r.res, 'luntan_user');
+  check('register sets user cookie', !!capUserCookie);
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, title: '登录用户无验证测试帖', body: 'x', __skipCap: true },
+    cookie: capUserCookie,
+    headers: { 'x-forwarded-for': '198.51.100.37' },
+  });
+  check('logged-in post without cap token rejected 400', r.status === 400 && String(r.data?.error).includes('人机验证'), JSON.stringify(r.data));
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, title: '登录用户带验证测试帖', body: 'x' },
+    cookie: capUserCookie,
+    headers: { 'x-forwarded-for': '198.51.100.38' },
+  });
+  check('logged-in post with cap token 201', r.status === 201, JSON.stringify(r.data));
+  const capUserTopicId = r.data?.id;
 
   r = await api('/api/admin/settings', { method: 'PATCH', body: { readonly: true }, cookie: adminCookie });
   check('enable readonly 200', r.status === 200, JSON.stringify(r.data));
@@ -527,7 +565,10 @@ try {
   check('admin page shows security sections', adminPageB.text.includes('封禁 IP') && adminPageB.text.includes('正常发帖'));
 
   await db.query("DELETE FROM replies WHERE body = '将被清理的回复'");
-  await db.query("DELETE FROM topics WHERE author_name = 'powtest' OR id = $1", [powTopicId]);
+  await db.query("DELETE FROM topics WHERE author_name = 'captest' OR id = ANY($1::bigint[])", [
+    [capTopicId, capUserTopicId].filter(Boolean),
+  ]);
+  await db.query('DELETE FROM users WHERE username = $1', [capRegName]);
 
   // 18d admin session revoke (logout all)
   r = await api('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD } });
@@ -541,6 +582,42 @@ try {
   check('second session also revoked 403', r.status === 403);
   r = await api('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD } });
   check('re-login after logout-all works', r.status === 200 && !!r.res.headers.getSetCookie()[0]);
+
+  // 19. search: title/body/author/reply, highlight, wildcard escape, pagination, box on lists
+  await db.query('DELETE FROM rate_limits');
+  r = await api('/api/topics', {
+    method: 'POST',
+    body: { categoryId: cat.id, authorName: '搜索测试员', title: '搜索功能测试帖', body: '这里包含独特关键词鲸鱼火箭用于搜索' },
+  });
+  check('search fixture topic created', r.status === 201 && r.data?.id, JSON.stringify(r.data));
+  const searchTopicId = r.data?.id;
+  r = await api(`/api/topics/${searchTopicId}/replies`, {
+    method: 'POST',
+    body: { authorName: '回复者甲', body: '回复里的独特词海豚飞船' },
+  });
+  check('search fixture reply created', r.status === 201, JSON.stringify(r.data));
+
+  let sq = await page('/search?q=' + encodeURIComponent('鲸鱼火箭'));
+  check('search finds topic by body with highlight', sq.status === 200 && sq.text.includes('搜索功能测试帖') && sq.text.includes('<mark>鲸鱼火箭</mark>') && sq.text.includes('找到'));
+  sq = await page('/search?q=' + encodeURIComponent('海豚飞船'));
+  check('search finds topic via reply with reply tag', sq.status === 200 && sq.text.includes('搜索功能测试帖') && sq.text.includes('回复中命中') && sq.text.includes('<mark>海豚飞船</mark>'));
+  sq = await page('/search?q=' + encodeURIComponent('搜索测试员'));
+  check('search matches author', sq.status === 200 && sq.text.includes('搜索功能测试帖') && sq.text.includes('<mark>搜索测试员</mark>'));
+  sq = await page('/search?q=' + encodeURIComponent('不存在的关键词xyz'));
+  check('search no result state', sq.status === 200 && sq.text.includes('没有找到'));
+  sq = await page('/search');
+  check('search empty prompt', sq.status === 200 && sq.text.includes('输入关键词'));
+  sq = await page('/search?q=' + encodeURIComponent('%'));
+  check('search escapes wildcard %', sq.status === 200 && !sq.text.includes('搜索功能测试帖'));
+  sq = await page('/search?q=' + encodeURIComponent('鲸鱼火箭') + '&page=999999');
+  check('search out of range page 404', sq.status === 404);
+  const homeSearch = await page('/');
+  check('home has search box', homeSearch.text.includes('class="search-box') && homeSearch.text.includes('action="/search"'));
+  const catSearch = await page('/c/general');
+  check('category page has search box', catSearch.text.includes('class="search-box') && catSearch.text.includes('action="/search"'));
+
+  await db.query('DELETE FROM replies WHERE topic_id = $1', [searchTopicId]);
+  await db.query('DELETE FROM topics WHERE id = $1', [searchTopicId]);
 } finally {
   await db.end();
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { solvePow } from '@/lib/powClient';
+import CapModal, { type CapModalHandle } from '@/components/CapModal';
 import { IconPlus } from '@/components/icons';
 import AuthorAvatar from '@/components/AuthorAvatar';
 
@@ -24,6 +24,7 @@ export default function NewTopicForm({
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const startedAt = useRef(0);
+  const capRef = useRef<CapModalHandle | null>(null);
   const isUser = !!currentUsername;
 
   useEffect(() => {
@@ -38,11 +39,8 @@ export default function NewTopicForm({
     setError('');
     setSubmitting(true);
     try {
-      const pow = isUser ? null : await solvePow().catch(() => null);
-      if (!isUser && !pow) {
-        setError('人机验证失败，请重试');
-        return;
-      }
+      const capToken = await capRef.current?.ask();
+      if (!capToken) return;
       const res = await fetch('/api/topics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -53,7 +51,7 @@ export default function NewTopicForm({
           body,
           hp,
           elapsedMs: Date.now() - startedAt.current,
-          pow,
+          capToken,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -99,7 +97,6 @@ export default function NewTopicForm({
           <div className="auth-identity">
             <AuthorAvatar name={currentUsername} isUser className="avatar-sm" />
             <span>{currentUsername}</span>
-            <span className="hint">已登录，免人机验证</span>
           </div>
         </div>
       ) : (
@@ -170,6 +167,8 @@ export default function NewTopicForm({
           </button>
         </div>
       </div>
+
+      <CapModal ref={capRef} />
     </form>
   );
 }

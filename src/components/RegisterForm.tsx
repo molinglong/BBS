@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { solvePow } from '@/lib/powClient';
+import CapModal, { type CapModalHandle } from '@/components/CapModal';
 
 export default function RegisterForm() {
   const router = useRouter();
@@ -14,6 +14,7 @@ export default function RegisterForm() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const startedAt = useRef(0);
+  const capRef = useRef<CapModalHandle | null>(null);
 
   useEffect(() => {
     startedAt.current = Date.now();
@@ -29,11 +30,8 @@ export default function RegisterForm() {
     }
     setBusy(true);
     try {
-      const pow = await solvePow().catch(() => null);
-      if (!pow) {
-        setError('人机验证失败，请重试');
-        return;
-      }
+      const capToken = await capRef.current?.ask();
+      if (!capToken) return;
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -42,7 +40,7 @@ export default function RegisterForm() {
           password,
           hp,
           elapsedMs: Date.now() - startedAt.current,
-          pow,
+          capToken,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -134,6 +132,8 @@ export default function RegisterForm() {
           </Link>
         </div>
       </div>
+
+      <CapModal ref={capRef} />
     </form>
   );
 }

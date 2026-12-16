@@ -5,7 +5,7 @@ import { dbRateLimit } from '@/lib/dbLimit';
 import { hasSensitiveText } from '@/lib/lexicon';
 import { isIpBanned } from '@/lib/bans';
 import { isReadOnly } from '@/lib/settings';
-import { verifyPow } from '@/lib/pow';
+import { verifyCapRequest } from '@/lib/cap';
 import { validateUsername, validatePassword, checkBotSignals } from '@/lib/validate';
 import {
   USER_COOKIE,
@@ -40,17 +40,17 @@ export async function POST(req: NextRequest) {
   const bot = checkBotSignals(data);
   if (bot) return fail(400, bot);
 
-  try {
-    if (!(await verifyPow(data.pow))) return fail(400, '人机验证失败，请刷新页面后重试');
-  } catch (e) {
-    console.error('[api/auth/register pow]', e);
-    return fail(500, '服务器出错了，请稍后再试');
-  }
-
   const username = validateUsername(data.username);
   if (!username.ok) return fail(400, username.error);
   const password = validatePassword(data.password);
   if (!password.ok) return fail(400, password.error);
+
+  try {
+    if (!(await verifyCapRequest(req, data.capToken))) return fail(400, '人机验证失败，请刷新页面后重试');
+  } catch (e) {
+    console.error('[api/auth/register cap]', e);
+    return fail(500, '服务器出错了，请稍后再试');
+  }
 
   try {
     if (await hasSensitiveText(username.value)) return fail(400, '该用户名不可用，请换一个');
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
       throw e;
     }
 
-    const token = await createUserSession(userId);
+    const token = await createUserSession(userId, { ip, ua: req.headers.get('user-agent') ?? '' });
     const res = NextResponse.json({ ok: true, username: username.value });
     res.cookies.set(USER_COOKIE, token, {
       httpOnly: true,

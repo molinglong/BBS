@@ -7,7 +7,7 @@ import { dbRateLimit } from '@/lib/dbLimit';
 import { hasSensitiveText } from '@/lib/lexicon';
 import { isIpBanned } from '@/lib/bans';
 import { isReadOnly } from '@/lib/settings';
-import { verifyPow } from '@/lib/pow';
+import { verifyCapRequest } from '@/lib/cap';
 import { notify } from '@/lib/notify';
 import { validateId, validateUsername, validateBody, checkBotSignals } from '@/lib/validate';
 
@@ -42,15 +42,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const bot = checkBotSignals(data);
   if (bot) return fail(400, bot);
 
-  if (!user) {
-    try {
-      if (!(await verifyPow(data.pow))) return fail(400, '人机验证失败，请刷新页面后重试');
-    } catch (e) {
-      console.error('[api/topics replies POST pow]', e);
-      return fail(500, '服务器出错了，请稍后再试');
-    }
-  }
-
   const username = user
     ? ({ ok: true, value: user.username } as const)
     : validateUsername(data.authorName);
@@ -71,6 +62,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (trimmed.length > 0 && trimmed.length <= 20) {
       replyToAuthor = trimmed;
     }
+  }
+
+  try {
+    if (!(await verifyCapRequest(req, data.capToken))) return fail(400, '人机验证失败，请刷新页面后重试');
+  } catch (e) {
+    console.error('[api/topics replies POST cap]', e);
+    return fail(500, '服务器出错了，请稍后再试');
   }
 
   let pending = false;

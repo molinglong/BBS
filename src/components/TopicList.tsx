@@ -34,7 +34,7 @@ export default function TopicList({
   }
   const timeHeader = timeBasis === 'created' ? '发布' : '更新';
   return (
-    <div>
+    <div className="topic-frame">
       <div className="topic-grid-row topic-list-head" aria-hidden="true">
         <div>板块</div>
         <div>主题</div>

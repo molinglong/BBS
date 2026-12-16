@@ -214,3 +214,12 @@ export function IconUserPlus(props: IconProps) {
     </Svg>
   );
 }
+
+export function IconSearch(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="11" cy="11" r="6" />
+      <path d="M16 16l5 5" />
+    </Svg>
+  );
+}

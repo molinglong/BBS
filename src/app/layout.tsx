@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import './globals.css';
-import { IconGear, IconHome, IconLogin, IconPlus, IconUserPlus } from '@/components/icons';
+import { IconLogin, IconPlus, IconUserPlus } from '@/components/icons';
 import { USER_COOKIE, getSessionUser } from '@/lib/userAuth';
 import AuthorAvatar from '@/components/AuthorAvatar';
 
@@ -37,9 +37,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               BBS
             </Link>
             <nav className="nav">
-              <Link href="/" className="nav-link">
-                <IconHome /> 首页
-              </Link>
               {user ? (
                 <Link href="/account" className="nav-auth" title={`${user.username}（已登录）`}>
                   <AuthorAvatar name={user.username} isUser className="avatar-sm" />
@@ -62,13 +59,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         </header>
         <main className="container main">{children}</main>
-        <footer className="site-footer">
-          <div className="container footer-inner">
-            <Link href="/admin">
-              <IconGear /> 管理
-            </Link>
-          </div>
-        </footer>
       </body>
     </html>
   );

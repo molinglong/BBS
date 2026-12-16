@@ -13,6 +13,9 @@
     "supervise": "node scripts/supervisor.mjs"
   },
   "dependencies": {
+    "@cap.js/wasm": "^0.0.8",
+    "cap-widget": "^0.1.66",
+    "capjs-core": "^0.1.25",
     "next": "^16.5.1",
     "pg": "^8.23.1",
     "react": "^19.3.1",
@@ -23,6 +26,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "pako": "^2.1.0",
     "typescript": "^7.0.2"
   }
 }

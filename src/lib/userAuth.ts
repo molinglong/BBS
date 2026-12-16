@@ -28,14 +28,17 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return calc.length === expected.length && crypto.timingSafeEqual(calc, expected);
 }
 
-export async function createUserSession(userId: number): Promise<string> {
+export async function createUserSession(
+  userId: number,
+  meta?: { ip?: string; ua?: string }
+): Promise<string> {
   const token = crypto.randomBytes(32).toString('hex');
   const pool = getPool();
   await pool.query('DELETE FROM user_sessions WHERE expires_at < now() OR revoked');
   await pool.query(
-    `INSERT INTO user_sessions (token_hash, user_id, expires_at)
-     VALUES ($1, $2, now() + ($3 * interval '1 second'))`,
-    [hashToken(token), userId, USER_SESSION_SECONDS]
+    `INSERT INTO user_sessions (token_hash, user_id, expires_at, ip, user_agent)
+     VALUES ($1, $2, now() + ($3 * interval '1 second'), $4, $5)`,
+    [hashToken(token), userId, USER_SESSION_SECONDS, meta?.ip ?? null, (meta?.ua ?? '').slice(0, 300) || null]
   );
   return token;
 }

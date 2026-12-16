@@ -4,7 +4,16 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { IconEdit, IconTrash } from '@/components/icons';
 
-type Props = { replyId: number; body: string; isAdmin: boolean; isOwner: boolean };
+const EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+type Props = {
+  replyId: number;
+  body: string;
+  createdAt: string;
+  isAdmin: boolean;
+  isOwner: boolean;
+  readOnly?: boolean;
+};
 
 export default function ReplyActions(props: Props) {
   const router = useRouter();
@@ -13,12 +22,30 @@ export default function ReplyActions(props: Props) {
   const [body, setBody] = useState(props.body);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const canEdit = hasToken || props.isOwner;
-  const canDelete = props.isAdmin || props.isOwner;
+  const canEdit = !props.readOnly && (hasToken || props.isOwner);
+  const canDelete = props.isAdmin || (!props.readOnly && props.isOwner);
 
   useEffect(() => {
-    setHasToken(!!localStorage.getItem(`luntan:edit:reply:${props.replyId}`));
-  }, [props.replyId]);
+    const key = `luntan:edit:reply:${props.replyId}`;
+    const token = localStorage.getItem(key);
+    if (!token) {
+      setHasToken(false);
+      return;
+    }
+    const createdMs = new Date(props.createdAt).getTime();
+    const remaining = createdMs + EDIT_WINDOW_MS - Date.now();
+    if (!Number.isFinite(remaining) || remaining <= 0) {
+      localStorage.removeItem(key);
+      setHasToken(false);
+      return;
+    }
+    setHasToken(true);
+    const timer = window.setTimeout(() => {
+      localStorage.removeItem(key);
+      setHasToken(false);
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [props.replyId, props.createdAt]);
 
   async function send(payload: Record<string, unknown>): Promise<boolean> {
     if (busy) return false;
