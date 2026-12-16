@@ -21,14 +21,16 @@ export type TopicRow = {
 export default function TopicList({
   topics,
   timeBasis = 'active',
+  emptyText,
 }: {
   topics: TopicRow[];
   timeBasis?: 'active' | 'created';
+  emptyText?: string;
 }) {
   if (topics.length === 0) {
     return (
       <div className="empty">
-        <IconInbox /> 这里还没有帖子，来发第一帖吧。
+        <IconInbox /> {emptyText ?? '这里还没有帖子，来发第一帖吧。'}
       </div>
     );
   }

@@ -2379,3 +2379,39 @@ a.tb-author-name.author-link:hover,
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
+
+/* =========================================================
+   Following feed (home)
+   ========================================================= */
+.toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.feed-toggle {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.feed-toggle:hover {
+  background: var(--inv-bg);
+  color: var(--inv-fg);
+  text-decoration: none;
+}
+
+.feed-toggle.is-active {
+  background: var(--inv-bg);
+  color: var(--inv-fg);
+  font-weight: 600;
+}
