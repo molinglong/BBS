@@ -2333,3 +2333,49 @@ a.tb-author-name.author-link:hover,
   display: inline-flex;
   flex-shrink: 0;
 }
+
+/* =========================================================
+   Likes
+   ========================================================= */
+.like-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.like-btn:hover {
+  color: var(--ink);
+  border-color: var(--rule);
+  text-decoration: none;
+}
+
+.like-btn.is-liked {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+  font-weight: 700;
+}
+
+.like-btn.is-liked:hover {
+  color: var(--bg);
+}
+
+.like-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.like-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

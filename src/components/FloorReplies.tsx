@@ -8,6 +8,7 @@ import CapModal, { type CapModalHandle } from '@/components/CapModal';
 import { IconReply, IconTrash } from '@/components/icons';
 import AuthorAvatar from '@/components/AuthorAvatar';
 import ReplyActions from '@/components/ReplyActions';
+import LikeButton from '@/components/LikeButton';
 
 export type SubReplyItem = {
   id: number;
@@ -35,6 +36,9 @@ type Props = {
   readOnly?: boolean;
   currentUsername: string | null;
   currentUserId: number | null;
+  likeCount: number;
+  liked: boolean;
+  canLike: boolean;
   initialChildren: SubReplyItem[];
   totalChildren: number;
 };
@@ -251,6 +255,13 @@ export default function FloorReplies(props: Props) {
             <IconReply />
           </button>
         )}
+        <LikeButton
+          targetType="reply"
+          targetId={props.replyId}
+          initialLiked={props.liked}
+          initialCount={props.likeCount}
+          canLike={props.canLike}
+        />
         <ReplyActions
           replyId={props.replyId}
           body={props.body}

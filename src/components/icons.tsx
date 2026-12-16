@@ -223,3 +223,12 @@ export function IconSearch(props: IconProps) {
     </Svg>
   );
 }
+
+export function IconLike(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M7 11v9H4v-9h3z" />
+      <path d="M7 11l4-7 1.6.8a2 2 0 011 2.4L12.6 10H18a1.6 1.6 0 011.6 1.9l-1 6.5A2 2 0 0116.6 20H7" />
+    </Svg>
+  );
+}

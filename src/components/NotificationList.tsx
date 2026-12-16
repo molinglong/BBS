@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 
 export type NotificationItem = {
   id: number;
-  kind: 'reply' | 'follow';
+  kind: 'reply' | 'follow' | 'like';
+  likeTarget?: 'topic' | 'reply';
   unread: boolean;
   actorName: string;
   excerpt: string;
@@ -80,6 +81,16 @@ export default function NotificationList({ items }: { items: NotificationItem[] 
                 {n.kind === 'follow' ? (
                   <>
                     <strong>{n.actorName}</strong> 关注了你
+                  </>
+                ) : n.kind === 'like' ? (
+                  <>
+                    <strong>{n.actorName}</strong> 赞了你的{n.likeTarget === 'topic' ? '帖子' : '回复'}
+                    {n.topicTitle ? (
+                      <>
+                        {' '}
+                        <span>《{n.topicTitle}》</span>
+                      </>
+                    ) : null}
                   </>
                 ) : (
                   <>

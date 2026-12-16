@@ -15,6 +15,7 @@ import TopicActions from '@/components/TopicActions';
 import FloorReplies, { type SubReplyItem } from '@/components/FloorReplies';
 import ScrollToReplyButton from '@/components/ScrollToReplyButton';
 import AuthorAvatar from '@/components/AuthorAvatar';
+import LikeButton from '@/components/LikeButton';
 import { IconClock, IconLock, IconPin } from '@/components/icons';
 
 export const dynamic = 'force-dynamic';
@@ -126,6 +127,42 @@ export default async function TopicPage({
     [topicId, REPLIES_PER_PAGE, (curPage - 1) * REPLIES_PER_PAGE]
   );
   const replies = repliesRes.rows;
+
+  // 本页主贴 + 主回复的点赞数与当前用户是否已赞
+  const pageReplyIds = replies.map((r) => r.id);
+  const emptyLikedRows: { target_type: string; target_id: string }[] = [];
+  const [likeCountsRes, likedRes] = await Promise.all([
+    pool.query<{ target_type: string; target_id: string; n: number }>(
+      `SELECT target_type, target_id, count(*)::int AS n
+       FROM likes
+       WHERE (target_type = 'topic' AND target_id = $1)
+          OR (target_type = 'reply' AND target_id = ANY($2::bigint[]))
+       GROUP BY target_type, target_id`,
+      [topicId, pageReplyIds]
+    ),
+    currentUserId !== null
+      ? pool.query<{ target_type: string; target_id: string }>(
+          `SELECT target_type, target_id
+           FROM likes
+           WHERE user_id = $1
+             AND ((target_type = 'topic' AND target_id = $2)
+               OR (target_type = 'reply' AND target_id = ANY($3::bigint[])))`,
+          [currentUserId, topicId, pageReplyIds]
+        )
+      : Promise.resolve({ rows: emptyLikedRows }),
+  ]);
+  let topicLikeCount = 0;
+  const replyLikeCounts = new Map<string, number>();
+  for (const row of likeCountsRes.rows) {
+    if (row.target_type === 'topic') topicLikeCount = row.n;
+    else replyLikeCounts.set(row.target_id, row.n);
+  }
+  let topicLiked = false;
+  const replyLiked = new Set<string>();
+  for (const row of likedRes.rows) {
+    if (row.target_type === 'topic') topicLiked = true;
+    else replyLiked.add(row.target_id);
+  }
 
   // 一次窗口函数 SQL 批量拉取本页所有主楼的前 3 条子回复与子回复总数
   const subMap = new Map<string, { items: SubReplyItem[]; total: number }>();
@@ -240,6 +277,13 @@ export default async function TopicPage({
             <div className="post-body">{topic.body}</div>
             <div className="tb-tail">
               {canReply && <ScrollToReplyButton />}
+              <LikeButton
+                targetType="topic"
+                targetId={topicId}
+                initialLiked={topicLiked}
+                initialCount={topicLikeCount}
+                canLike={currentUser !== null}
+              />
               <TopicActions
                 topicId={topicId}
                 title={topic.title}
@@ -334,6 +378,9 @@ export default async function TopicPage({
                     readOnly={readOnly}
                     currentUsername={currentUser?.username ?? null}
                     currentUserId={currentUserId}
+                    likeCount={replyLikeCounts.get(r.id) ?? 0}
+                    liked={replyLiked.has(r.id)}
+                    canLike={currentUser !== null}
                     initialChildren={sub?.items ?? []}
                     totalChildren={sub?.total ?? 0}
                   />
