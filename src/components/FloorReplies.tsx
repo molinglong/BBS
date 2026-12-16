@@ -5,11 +5,13 @@ import { useRouter } from 'next/navigation';
 import { formatTime } from '@/lib/format';
 import { solvePow } from '@/lib/powClient';
 import { IconReply, IconTrash } from '@/components/icons';
+import AuthorAvatar from '@/components/AuthorAvatar';
 import ReplyActions from '@/components/ReplyActions';
 
 export type SubReplyItem = {
   id: number;
   authorName: string;
+  userId: number | null;
   replyToAuthor: string | null;
   body: string;
   createdAt: string;
@@ -21,11 +23,15 @@ type Props = {
   replyId: number;
   floor: number;
   authorName: string;
+  authorIsUser: boolean;
+  authorIsOwner: boolean;
   body: string;
   createdAtText: string;
   edited: boolean;
   isAdmin: boolean;
   canReply: boolean;
+  currentUsername: string | null;
+  currentUserId: number | null;
   initialChildren: SubReplyItem[];
   totalChildren: number;
 };
@@ -53,6 +59,7 @@ export default function FloorReplies(props: Props) {
 
   const startedAt = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const isUser = !!props.currentUsername;
 
   useEffect(() => {
     setItems(props.initialChildren);
@@ -100,7 +107,7 @@ export default function FloorReplies(props: Props) {
 
   async function doSubmit() {
     if (submitting) return;
-    if (!username.trim()) {
+    if (!isUser && !username.trim()) {
       setError('请先填写用户名');
       return;
     }
@@ -112,8 +119,8 @@ export default function FloorReplies(props: Props) {
     setNotice('');
     setSubmitting(true);
     try {
-      const pow = await solvePow().catch(() => null);
-      if (!pow) {
+      const pow = isUser ? null : await solvePow().catch(() => null);
+      if (!isUser && !pow) {
         setError('人机验证失败，请重试');
         return;
       }
@@ -135,8 +142,10 @@ export default function FloorReplies(props: Props) {
         setError(data.error || '回复失败，请稍后再试');
         return;
       }
-      localStorage.setItem('luntan:username', username.trim());
-      localStorage.setItem(`luntan:edit:reply:${data.id}`, data.editToken);
+      if (!isUser) {
+        localStorage.setItem('luntan:username', username.trim());
+        localStorage.setItem(`luntan:edit:reply:${data.id}`, data.editToken);
+      }
       setDraft('');
 
       if (data.pending) {
@@ -172,8 +181,13 @@ export default function FloorReplies(props: Props) {
     }
   }
 
+  function canDeleteSub(c: SubReplyItem): boolean {
+    if (props.isAdmin) return true;
+    return props.currentUserId !== null && c.userId !== null && c.userId === props.currentUserId;
+  }
+
   async function onDeleteSub(subId: number) {
-    if (!props.isAdmin || deletingId !== null) return;
+    if (deletingId !== null) return;
     if (!window.confirm('确定删除这条楼中楼回复吗？')) return;
     setDeletingId(subId);
     try {
@@ -234,7 +248,12 @@ export default function FloorReplies(props: Props) {
             <IconReply /> 回复{total > 0 ? ` (${total})` : ''}
           </button>
         )}
-        <ReplyActions replyId={props.replyId} body={props.body} isAdmin={props.isAdmin} />
+        <ReplyActions
+          replyId={props.replyId}
+          body={props.body}
+          isAdmin={props.isAdmin}
+          isOwner={props.authorIsOwner}
+        />
         <div className="tb-tail-meta mono">
           <span>{props.floor}楼</span>
           <span>·</span>
@@ -251,7 +270,11 @@ export default function FloorReplies(props: Props) {
                 const isOp = c.authorName === props.topicAuthor;
                 return (
                   <div key={c.id} id={`reply-${c.id}`} className="sub-item">
-                    <div className={`sub-avatar${isOp ? ' is-op' : ''}`}>{c.authorName.slice(0, 1)}</div>
+                    <AuthorAvatar
+                      name={c.authorName}
+                      isUser={c.userId !== null}
+                      className={`sub-avatar${isOp ? ' is-op' : ''}`}
+                    />
                     <div className="sub-main">
                       <div className="sub-line">
                         <span className="sub-author">{c.authorName}</span>
@@ -270,7 +293,7 @@ export default function FloorReplies(props: Props) {
                             <IconReply /> 回复
                           </button>
                         )}
-                        {props.isAdmin && (
+                        {canDeleteSub(c) && (
                           <button
                             type="button"
                             className="btn btn-ghost sub-meta-btn"
@@ -360,17 +383,24 @@ export default function FloorReplies(props: Props) {
           {editorOpen && (
             <form className="sub-editor" onSubmit={onFormSubmit}>
               <div className="sub-editor-row">
-                <input
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  maxLength={20}
-                  placeholder="用户名"
-                  aria-label="用户名"
-                  autoComplete="off"
-                  className="sub-user-input"
-                  required
-                />
+                {isUser ? (
+                  <span className="auth-identity sub-user-input">
+                    <AuthorAvatar name={props.currentUsername ?? ''} isUser className="avatar-xs" />
+                    <span>{props.currentUsername}</span>
+                  </span>
+                ) : (
+                  <input
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    maxLength={20}
+                    placeholder="用户名"
+                    aria-label="用户名"
+                    autoComplete="off"
+                    className="sub-user-input"
+                    required
+                  />
+                )}
                 <input
                   ref={inputRef}
                   type="text"

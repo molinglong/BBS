@@ -9,6 +9,7 @@ type Props = {
   title: string;
   body: string;
   isAdmin: boolean;
+  isOwner: boolean;
   isPinned: boolean;
   isLocked: boolean;
   isPending: boolean;
@@ -23,6 +24,8 @@ export default function TopicActions(props: Props) {
   const [body, setBody] = useState(props.body);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const canEdit = hasToken || props.isOwner;
+  const canDelete = props.isAdmin || props.isOwner;
 
   useEffect(() => {
     setHasToken(!!localStorage.getItem(`luntan:edit:topic:${props.topicId}`));
@@ -55,15 +58,17 @@ export default function TopicActions(props: Props) {
   async function onSaveEdit(e: FormEvent) {
     e.preventDefault();
     const token = localStorage.getItem(`luntan:edit:topic:${props.topicId}`);
-    if (!token) return;
-    const success = await send({ editToken: token, title, body });
+    if (!token && !props.isOwner) return;
+    const payload: Record<string, unknown> = { title, body };
+    if (token && !props.isOwner) payload.editToken = token;
+    const success = await send(payload);
     if (success) {
       setEditing(false);
       router.refresh();
     }
   }
 
-  async function onAdminAction(action: string) {
+  async function onAction(action: string) {
     if (action === 'delete' && !window.confirm('确定删除这个帖子吗？')) return;
     const success = await send({ action });
     if (success) {
@@ -74,7 +79,7 @@ export default function TopicActions(props: Props) {
 
   return (
     <div className="topic-actions">
-      {hasToken && !editing && (
+      {canEdit && !editing && (
         <button
           type="button"
           className="btn btn-ghost"
@@ -96,7 +101,7 @@ export default function TopicActions(props: Props) {
               type="button"
               className="btn btn-small btn-primary"
               disabled={busy}
-              onClick={() => onAdminAction('approve')}
+              onClick={() => onAction('approve')}
             >
               <IconCheck /> 通过审核
             </button>
@@ -105,7 +110,7 @@ export default function TopicActions(props: Props) {
             type="button"
             className="btn btn-ghost"
             disabled={busy}
-            onClick={() => onAdminAction(props.isPinned ? 'unpin' : 'pin')}
+            onClick={() => onAction(props.isPinned ? 'unpin' : 'pin')}
           >
             <IconPin /> {props.isPinned ? '取消置顶' : '置顶'}
           </button>
@@ -113,19 +118,21 @@ export default function TopicActions(props: Props) {
             type="button"
             className="btn btn-ghost"
             disabled={busy}
-            onClick={() => onAdminAction(props.isLocked ? 'unlock' : 'lock')}
+            onClick={() => onAction(props.isLocked ? 'unlock' : 'lock')}
           >
             {props.isLocked ? <IconUnlock /> : <IconLock />} {props.isLocked ? '解锁' : '锁定'}
           </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-danger-text"
-            disabled={busy}
-            onClick={() => onAdminAction('delete')}
-          >
-            <IconTrash /> 删除
-          </button>
         </>
+      )}
+      {canDelete && !editing && (
+        <button
+          type="button"
+          className="btn btn-ghost btn-danger-text"
+          disabled={busy}
+          onClick={() => onAction('delete')}
+        >
+          <IconTrash /> 删除
+        </button>
       )}
       {editing && (
         <form className="inline-edit" onSubmit={onSaveEdit}>

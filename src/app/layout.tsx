@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import './globals.css';
 import { IconGear, IconPlus } from '@/components/icons';
+import { USER_COOKIE, getSessionUser } from '@/lib/userAuth';
+import AuthorAvatar from '@/components/AuthorAvatar';
 
 export const metadata: Metadata = {
   title: 'BBS',
@@ -21,7 +24,10 @@ export const viewport: Viewport = {
   themeColor: '#000000',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const cookieStore = await cookies();
+  const user = await getSessionUser(cookieStore.get(USER_COOKIE)?.value);
+
   return (
     <html lang="zh-CN">
       <body>
@@ -34,6 +40,21 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/" className="nav-link">
                 首页
               </Link>
+              {user ? (
+                <Link href="/account" className="nav-auth" title={`${user.username}（已登录）`}>
+                  <AuthorAvatar name={user.username} isUser className="avatar-sm" />
+                  <span className="nav-auth-name">{user.username}</span>
+                </Link>
+              ) : (
+                <>
+                  <Link href="/login" className="nav-link">
+                    登录
+                  </Link>
+                  <Link href="/register" className="nav-link">
+                    注册
+                  </Link>
+                </>
+              )}
               <Link href="/new" className="btn btn-primary btn-small">
                 <IconPlus /> 发新帖
               </Link>

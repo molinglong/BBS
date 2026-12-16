@@ -40,7 +40,7 @@ export default async function CategoryPage({
 
   const [topicsRes, countRes] = await Promise.all([
     pool.query<TopicRow>(
-      `SELECT t.id, t.title, t.author_name, t.reply_count, t.view_count, t.is_pinned, t.is_locked, t.last_reply_at, t.created_at,
+      `SELECT t.id, t.title, t.author_name, t.user_id, t.reply_count, t.view_count, t.is_pinned, t.is_locked, t.last_reply_at, t.created_at,
               c.name AS category_name, c.slug AS category_slug
        FROM topics t JOIN categories c ON c.id = t.category_id
        WHERE NOT t.is_deleted AND NOT t.is_pending AND t.category_id = $1

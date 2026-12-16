@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { getPool } from '@/db';
 import { ADMIN_COOKIE } from '@/lib/auth';
 import { isAdminSession } from '@/lib/adminSession';
+import { USER_COOKIE, getSessionUser } from '@/lib/userAuth';
 import { isReadOnly } from '@/lib/settings';
 import { validateId } from '@/lib/validate';
 import { formatTime, wasEdited } from '@/lib/format';
@@ -13,6 +14,7 @@ import ReplyForm from '@/components/ReplyForm';
 import TopicActions from '@/components/TopicActions';
 import FloorReplies, { type SubReplyItem } from '@/components/FloorReplies';
 import ScrollToReplyButton from '@/components/ScrollToReplyButton';
+import AuthorAvatar from '@/components/AuthorAvatar';
 import { IconClock, IconLock, IconPin } from '@/components/icons';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +27,7 @@ type Topic = {
   title: string;
   body: string;
   author_name: string;
+  user_id: string | null;
   created_at: Date;
   updated_at: Date;
   last_reply_at: Date;
@@ -41,6 +44,7 @@ type Topic = {
 type Reply = {
   id: string;
   author_name: string;
+  user_id: string | null;
   body: string;
   created_at: Date;
   updated_at: Date;
@@ -50,6 +54,7 @@ type SubReplyPreviewRow = {
   id: string;
   parent_id: string;
   author_name: string;
+  user_id: string | null;
   reply_to_author: string | null;
   body: string;
   created_at: Date;
@@ -71,7 +76,7 @@ export default async function TopicPage({
 
   const pool = getPool();
   const tRes = await pool.query<Topic>(
-    `SELECT t.id, t.title, t.body, t.author_name, t.created_at, t.updated_at, t.last_reply_at,
+    `SELECT t.id, t.title, t.body, t.author_name, t.user_id, t.created_at, t.updated_at, t.last_reply_at,
             t.reply_count, t.view_count, t.is_pinned, t.is_locked, t.is_deleted, t.is_pending,
             c.name AS category_name, c.slug AS category_slug
      FROM topics t JOIN categories c ON c.id = t.category_id
@@ -83,6 +88,8 @@ export default async function TopicPage({
 
   const cookieStore = await cookies();
   const isAdmin = await isAdminSession(cookieStore.get(ADMIN_COOKIE)?.value);
+  const currentUser = await getSessionUser(cookieStore.get(USER_COOKIE)?.value);
+  const currentUserId = currentUser?.id ?? null;
   if (topic.is_deleted && !isAdmin) notFound();
 
   if (topic.is_pending && !isAdmin) {
@@ -111,7 +118,7 @@ export default async function TopicPage({
 
   const orderSql = order === 'desc' ? 'DESC' : 'ASC';
   const repliesRes = await pool.query<Reply>(
-    `SELECT id, author_name, body, created_at, updated_at
+    `SELECT id, author_name, user_id, body, created_at, updated_at
      FROM replies
      WHERE topic_id = $1 AND parent_id IS NULL AND NOT is_deleted AND NOT is_pending
      ORDER BY created_at ${orderSql}, id ${orderSql}
@@ -126,7 +133,7 @@ export default async function TopicPage({
     const parentIds = replies.map((r) => r.id);
     const subRes = await pool.query<SubReplyPreviewRow>(
       `WITH ranked AS (
-         SELECT id, parent_id, author_name, reply_to_author, body, created_at,
+         SELECT id, parent_id, author_name, user_id, reply_to_author, body, created_at,
                 ROW_NUMBER() OVER (PARTITION BY parent_id ORDER BY created_at ASC, id ASC) AS rn,
                 COUNT(*) OVER (PARTITION BY parent_id)::int AS total_count
          FROM replies
@@ -134,7 +141,7 @@ export default async function TopicPage({
            AND NOT is_deleted
            AND NOT is_pending
        )
-       SELECT id, parent_id, author_name, reply_to_author, body, created_at, total_count
+       SELECT id, parent_id, author_name, user_id, reply_to_author, body, created_at, total_count
        FROM ranked
        WHERE rn <= $2
        ORDER BY parent_id ASC, rn ASC`,
@@ -149,6 +156,7 @@ export default async function TopicPage({
       bucket.items.push({
         id: Number(row.id),
         authorName: row.author_name,
+        userId: row.user_id === null ? null : Number(row.user_id),
         replyToAuthor: row.reply_to_author,
         body: row.body,
         createdAt: row.created_at.toISOString(),
@@ -158,6 +166,8 @@ export default async function TopicPage({
 
   const readOnly = await isReadOnly();
   const canReply = !topic.is_locked && !topic.is_deleted && !readOnly;
+  const isTopicOwner =
+    currentUserId !== null && topic.user_id !== null && Number(topic.user_id) === currentUserId;
 
   return (
     <div className="topic-page">
@@ -202,7 +212,7 @@ export default async function TopicPage({
         {/* 1楼：主贴 */}
         <article className="tb-floor">
           <div className="tb-author-col">
-            <div className="tb-avatar is-op">{topic.author_name.slice(0, 1)}</div>
+            <AuthorAvatar name={topic.author_name} isUser={!!topic.user_id} className="tb-avatar is-op" />
             <div className="tb-author-name">{topic.author_name}</div>
             <span className="badge badge-op">楼主</span>
           </div>
@@ -215,6 +225,7 @@ export default async function TopicPage({
                 title={topic.title}
                 body={topic.body}
                 isAdmin={isAdmin}
+                isOwner={isTopicOwner}
                 isPinned={topic.is_pinned}
                 isLocked={topic.is_locked}
                 isPending={topic.is_pending}
@@ -248,10 +259,16 @@ export default async function TopicPage({
           const floor = order === 'desc' ? totalTopReplies - pos + 1 : pos + 2;
           const isOp = r.author_name === topic.author_name;
           const sub = subMap.get(r.id);
+          const isReplyOwner =
+            currentUserId !== null && r.user_id !== null && Number(r.user_id) === currentUserId;
           return (
             <article key={r.id} id={`reply-${r.id}`} className="tb-floor">
               <div className="tb-author-col">
-                <div className={`tb-avatar${isOp ? ' is-op' : ''}`}>{r.author_name.slice(0, 1)}</div>
+                <AuthorAvatar
+                  name={r.author_name}
+                  isUser={!!r.user_id}
+                  className={`tb-avatar${isOp ? ' is-op' : ''}`}
+                />
                 <div className="tb-author-name">{r.author_name}</div>
                 {isOp && <span className="badge badge-op">楼主</span>}
               </div>
@@ -264,11 +281,15 @@ export default async function TopicPage({
                     replyId={Number(r.id)}
                     floor={floor}
                     authorName={r.author_name}
+                    authorIsUser={!!r.user_id}
+                    authorIsOwner={isReplyOwner}
                     body={r.body}
                     createdAtText={formatTime(r.created_at)}
                     edited={wasEdited(r.created_at, r.updated_at)}
                     isAdmin={isAdmin}
                     canReply={canReply}
+                    currentUsername={currentUser?.username ?? null}
+                    currentUserId={currentUserId}
                     initialChildren={sub?.items ?? []}
                     totalChildren={sub?.total ?? 0}
                   />
@@ -293,7 +314,7 @@ export default async function TopicPage({
       ) : readOnly ? (
         <div className="notice notice-warn tb-notice-bottom">站点维护中，暂时关闭回复。</div>
       ) : (
-        <ReplyForm topicId={topicId} />
+        <ReplyForm topicId={topicId} currentUsername={currentUser?.username ?? null} />
       )}
     </div>
   );

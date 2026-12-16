@@ -1416,3 +1416,142 @@ textarea:focus {
     row-gap: 4px;
   }
 }
+
+/* =========================================================
+   Accounts & Avatars
+   ========================================================= */
+.nav-auth {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 13px;
+  max-width: 150px;
+}
+
+.nav-auth:hover {
+  text-decoration: none;
+}
+
+.nav-auth-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid #d4d4d4;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.avatar svg {
+  width: 62%;
+  height: 62%;
+}
+
+.avatar-user {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+
+.avatar-guest {
+  color: var(--muted);
+}
+
+.avatar-sm {
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+
+.avatar-xs {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
+
+.author-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.author-inline > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topic-col-author.author-inline {
+  display: flex;
+}
+
+.form-label {
+  padding-top: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.auth-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.auth-identity .hint {
+  margin: 0;
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 16px;
+  margin-bottom: 32px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.account-head .avatar {
+  width: 48px;
+  height: 48px;
+  font-size: 18px;
+}
+
+.account-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-head .page-title {
+  margin: 0;
+}
+
+.account-head .hint {
+  margin-top: 4px;
+}
+
+@media (max-width: 720px) {
+  .nav {
+    gap: 12px;
+  }
+
+  .nav-auth {
+    max-width: 92px;
+  }
+}

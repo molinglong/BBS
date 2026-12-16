@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { IconEdit, IconTrash } from '@/components/icons';
 
-type Props = { replyId: number; body: string; isAdmin: boolean };
+type Props = { replyId: number; body: string; isAdmin: boolean; isOwner: boolean };
 
 export default function ReplyActions(props: Props) {
   const router = useRouter();
@@ -13,6 +13,8 @@ export default function ReplyActions(props: Props) {
   const [body, setBody] = useState(props.body);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const canEdit = hasToken || props.isOwner;
+  const canDelete = props.isAdmin || props.isOwner;
 
   useEffect(() => {
     setHasToken(!!localStorage.getItem(`luntan:edit:reply:${props.replyId}`));
@@ -45,8 +47,10 @@ export default function ReplyActions(props: Props) {
   async function onSaveEdit(e: FormEvent) {
     e.preventDefault();
     const token = localStorage.getItem(`luntan:edit:reply:${props.replyId}`);
-    if (!token) return;
-    const success = await send({ editToken: token, body });
+    if (!token && !props.isOwner) return;
+    const payload: Record<string, unknown> = { body };
+    if (token && !props.isOwner) payload.editToken = token;
+    const success = await send(payload);
     if (success) {
       setEditing(false);
       router.refresh();
@@ -54,17 +58,15 @@ export default function ReplyActions(props: Props) {
   }
 
   async function onDelete() {
-    if (!props.isAdmin) return;
+    if (!canDelete) return;
     if (!window.confirm('确定删除这条回复吗？')) return;
     const success = await send({ action: 'delete' });
     if (success) router.refresh();
   }
 
-  const canDelete = props.isAdmin;
-
   return (
     <div className="reply-actions">
-      {hasToken && !editing && (
+      {canEdit && !editing && (
         <button
           type="button"
           className="btn btn-small btn-ghost"

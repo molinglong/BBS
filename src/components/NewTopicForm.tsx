@@ -4,10 +4,17 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { solvePow } from '@/lib/powClient';
 import { IconPlus } from '@/components/icons';
+import AuthorAvatar from '@/components/AuthorAvatar';
 
 type Category = { id: number; name: string };
 
-export default function NewTopicForm({ categories }: { categories: Category[] }) {
+export default function NewTopicForm({
+  categories,
+  currentUsername = null,
+}: {
+  categories: Category[];
+  currentUsername?: string | null;
+}) {
   const router = useRouter();
   const [username, setUsername] = useState('');
   const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
@@ -17,6 +24,7 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const startedAt = useRef(0);
+  const isUser = !!currentUsername;
 
   useEffect(() => {
     startedAt.current = Date.now();
@@ -30,8 +38,8 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
     setError('');
     setSubmitting(true);
     try {
-      const pow = await solvePow().catch(() => null);
-      if (!pow) {
+      const pow = isUser ? null : await solvePow().catch(() => null);
+      if (!isUser && !pow) {
         setError('人机验证失败，请重试');
         return;
       }
@@ -53,8 +61,10 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
         setError(data.error || '发布失败，请稍后再试');
         return;
       }
-      localStorage.setItem('luntan:username', username.trim());
-      localStorage.setItem(`luntan:edit:topic:${data.id}`, data.editToken);
+      if (!isUser) {
+        localStorage.setItem('luntan:username', username.trim());
+        localStorage.setItem(`luntan:edit:topic:${data.id}`, data.editToken);
+      }
       router.push(`/t/${data.id}`);
       router.refresh();
     } catch {
@@ -83,21 +93,32 @@ export default function NewTopicForm({ categories }: { categories: Category[] })
         </div>
       </div>
 
-      <div className="form-row">
-        <label htmlFor="nt-username">用户名</label>
-        <div className="form-control-narrow">
-          <input
-            id="nt-username"
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            maxLength={20}
-            placeholder="随便起个名字，浏览器会记住"
-            autoComplete="off"
-            required
-          />
+      {isUser ? (
+        <div className="form-row">
+          <span className="form-label">作者</span>
+          <div className="auth-identity">
+            <AuthorAvatar name={currentUsername} isUser className="avatar-sm" />
+            <span>{currentUsername}</span>
+            <span className="hint">已登录，免人机验证</span>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="form-row">
+          <label htmlFor="nt-username">用户名</label>
+          <div className="form-control-narrow">
+            <input
+              id="nt-username"
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              maxLength={20}
+              placeholder="随便起个名字，浏览器会记住"
+              autoComplete="off"
+              required
+            />
+          </div>
+        </div>
+      )}
 
       <div className="form-row">
         <label htmlFor="nt-title">标题</label>

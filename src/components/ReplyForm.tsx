@@ -4,10 +4,17 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { solvePow } from '@/lib/powClient';
 import { IconReply } from '@/components/icons';
+import AuthorAvatar from '@/components/AuthorAvatar';
 
 const REPLIES_PER_PAGE = 20;
 
-export default function ReplyForm({ topicId }: { topicId: number }) {
+export default function ReplyForm({
+  topicId,
+  currentUsername = null,
+}: {
+  topicId: number;
+  currentUsername?: string | null;
+}) {
   const router = useRouter();
   const [username, setUsername] = useState('');
   const [body, setBody] = useState('');
@@ -16,6 +23,7 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const startedAt = useRef(0);
+  const isUser = !!currentUsername;
 
   useEffect(() => {
     startedAt.current = Date.now();
@@ -30,8 +38,8 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
     setNotice('');
     setSubmitting(true);
     try {
-      const pow = await solvePow().catch(() => null);
-      if (!pow) {
+      const pow = isUser ? null : await solvePow().catch(() => null);
+      if (!isUser && !pow) {
         setError('人机验证失败，请重试');
         return;
       }
@@ -51,8 +59,10 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
         setError(data.error || '回复失败，请稍后再试');
         return;
       }
-      localStorage.setItem('luntan:username', username.trim());
-      localStorage.setItem(`luntan:edit:reply:${data.id}`, data.editToken);
+      if (!isUser) {
+        localStorage.setItem('luntan:username', username.trim());
+        localStorage.setItem(`luntan:edit:reply:${data.id}`, data.editToken);
+      }
       setBody('');
       if (data.pending) {
         setNotice('回复含敏感词，已提交管理员审核，通过后显示。');
@@ -73,19 +83,27 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
     <form className="tb-reply-section" onSubmit={onSubmit}>
       <h2 className="tb-reply-heading">发表回复</h2>
       <div className="reply-form-fields">
-        <div className="form-control-narrow">
-          <input
-            id="rf-username"
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            maxLength={20}
-            placeholder="用户名（浏览器会记住）"
-            aria-label="用户名"
-            autoComplete="off"
-            required
-          />
-        </div>
+        {isUser ? (
+          <div className="auth-identity">
+            <AuthorAvatar name={currentUsername} isUser className="avatar-sm" />
+            <span>{currentUsername}</span>
+            <span className="hint">已登录，免人机验证</span>
+          </div>
+        ) : (
+          <div className="form-control-narrow">
+            <input
+              id="rf-username"
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              maxLength={20}
+              placeholder="用户名（浏览器会记住）"
+              aria-label="用户名"
+              autoComplete="off"
+              required
+            />
+          </div>
+        )}
         <div>
           <textarea
             id="rf-body"

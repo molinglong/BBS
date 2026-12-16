@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { formatTime } from '@/lib/format';
 import { IconInbox, IconLock, IconPin } from '@/components/icons';
+import AuthorAvatar from '@/components/AuthorAvatar';
 
 export type TopicRow = {
   id: string;
   title: string;
   author_name: string;
+  user_id: string | null;
   reply_count: number;
   view_count: number;
   is_pinned: boolean;
@@ -67,12 +69,18 @@ export default function TopicList({
                 <div className="topic-mobile-meta">
                   <span>{t.category_name}</span>
                   <span>·</span>
-                  <span>{t.author_name}</span>
+                  <span className="author-inline">
+                    <AuthorAvatar name={t.author_name} isUser={!!t.user_id} className="avatar-xs" />
+                    {t.author_name}
+                  </span>
                   <span>·</span>
                   <span className="mono">{formatTime(tTime)}</span>
                 </div>
               </div>
-              <div className="topic-col-author">{t.author_name}</div>
+              <div className="topic-col-author author-inline">
+                <AuthorAvatar name={t.author_name} isUser={!!t.user_id} className="avatar-xs" />
+                <span>{t.author_name}</span>
+              </div>
               <div
                 className={`topic-col-replies${t.reply_count === 0 ? ' is-zero' : t.reply_count >= 10 ? ' is-hot' : ''}`}
                 title={`${t.reply_count} 回复`}

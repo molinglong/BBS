@@ -14,6 +14,8 @@ import AdminBans, { type BanItem } from '@/components/AdminBans';
 import AdminIpActions from '@/components/AdminIpActions';
 import LogoutButton from '@/components/LogoutButton';
 import LogoutAllButton from '@/components/LogoutAllButton';
+import AdminUsers, { type AdminUserItem } from '@/components/AdminUsers';
+import AuthorAvatar from '@/components/AuthorAvatar';
 import { IconBan, IconClock, IconGear, IconShield } from '@/components/icons';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +24,7 @@ type AdminTopic = {
   id: string;
   title: string;
   author_name: string;
+  user_id: string | null;
   author_ip: string | null;
   is_pinned: boolean;
   is_locked: boolean;
@@ -47,6 +50,7 @@ type PendingTopic = {
   title: string;
   body: string;
   author_name: string;
+  user_id: string | null;
   author_ip: string | null;
   created_at: Date;
   category_name: string;
@@ -58,6 +62,7 @@ type PendingReply = {
   topic_title: string;
   body: string;
   author_name: string;
+  user_id: string | null;
   author_ip: string | null;
   created_at: Date;
 };
@@ -65,6 +70,15 @@ type PendingReply = {
 type SourceRow = { id: string; label: string; enabled: boolean; word_count: number };
 
 type BanRow = { ip: string; reason: string; created_at: Date; expires_at: Date | null };
+
+type UserRow = {
+  id: string;
+  username: string;
+  is_banned: boolean;
+  created_at: Date;
+  topic_count: number;
+  reply_count: number;
+};
 
 export default async function AdminPage() {
   const cookieStore = await cookies();
@@ -80,9 +94,9 @@ export default async function AdminPage() {
   }
 
   const pool = getPool();
-  const [res, auditRes, pendingTopics, pendingReplies, sources, customWords, bans, readOnlyRaw] = await Promise.all([
+  const [res, auditRes, pendingTopics, pendingReplies, sources, customWords, bans, readOnlyRaw, usersRes] = await Promise.all([
     pool.query<AdminTopic>(
-      `SELECT t.id, t.title, t.author_name, t.author_ip, t.is_pinned, t.is_locked, t.is_deleted,
+      `SELECT t.id, t.title, t.author_name, t.user_id, t.author_ip, t.is_pinned, t.is_locked, t.is_deleted,
               t.created_at, t.reply_count, t.view_count, c.name AS category_name
        FROM topics t JOIN categories c ON c.id = t.category_id
        ORDER BY t.created_at DESC
@@ -95,14 +109,14 @@ export default async function AdminPage() {
        LIMIT 50`
     ),
     pool.query<PendingTopic>(
-      `SELECT t.id, t.title, t.body, t.author_name, t.author_ip, t.created_at, c.name AS category_name
+      `SELECT t.id, t.title, t.body, t.author_name, t.user_id, t.author_ip, t.created_at, c.name AS category_name
        FROM topics t JOIN categories c ON c.id = t.category_id
        WHERE t.is_pending AND NOT t.is_deleted
        ORDER BY t.created_at DESC
        LIMIT 100`
     ),
     pool.query<PendingReply>(
-      `SELECT r.id, r.topic_id, t.title AS topic_title, r.body, r.author_name, r.author_ip, r.created_at
+      `SELECT r.id, r.topic_id, t.title AS topic_title, r.body, r.author_name, r.user_id, r.author_ip, r.created_at
        FROM replies r JOIN topics t ON t.id = r.topic_id
        WHERE r.is_pending AND NOT r.is_deleted
        ORDER BY r.created_at DESC
@@ -116,6 +130,14 @@ export default async function AdminPage() {
        ORDER BY created_at DESC LIMIT 100`
     ),
     getSetting('readonly', 'false'),
+    pool.query<UserRow>(
+      `SELECT u.id, u.username, u.is_banned, u.created_at,
+              (SELECT count(*)::int FROM topics t WHERE t.user_id = u.id AND NOT t.is_deleted) AS topic_count,
+              (SELECT count(*)::int FROM replies r WHERE r.user_id = u.id AND NOT r.is_deleted) AS reply_count
+       FROM users u
+       ORDER BY u.created_at DESC
+       LIMIT 200`
+    ),
   ]);
 
   const readOnly = readOnlyRaw === 'true';
@@ -125,6 +147,14 @@ export default async function AdminPage() {
     reason: b.reason,
     created_at: new Date(b.created_at).toISOString(),
     expires_at: b.expires_at ? new Date(b.expires_at).toISOString() : null,
+  }));
+  const userItems: AdminUserItem[] = usersRes.rows.map((u) => ({
+    id: Number(u.id),
+    username: u.username,
+    createdAt: new Date(u.created_at).toISOString(),
+    banned: u.is_banned,
+    topicCount: u.topic_count,
+    replyCount: u.reply_count,
   }));
 
   return (
@@ -161,7 +191,10 @@ export default async function AdminPage() {
                   <span className="badge badge-warn">待审帖</span>
                   <span>{t.category_name}</span>
                   <span>·</span>
-                  <span>{t.author_name}</span>
+                  <span className="author-inline">
+                    <AuthorAvatar name={t.author_name} isUser={!!t.user_id} className="avatar-xs" />
+                    {t.author_name}
+                  </span>
                   {t.author_ip && (
                     <>
                       <span>·</span>
@@ -183,7 +216,10 @@ export default async function AdminPage() {
               <div key={`r${r.id}`} className="pending-item">
                 <div className="admin-meta">
                   <span className="badge badge-warn">待审回复</span>
-                  <span>{r.author_name}</span>
+                  <span className="author-inline">
+                    <AuthorAvatar name={r.author_name} isUser={!!r.user_id} className="avatar-xs" />
+                    {r.author_name}
+                  </span>
                   {r.author_ip && (
                     <>
                       <span>·</span>
@@ -225,7 +261,10 @@ export default async function AdminPage() {
                   {t.is_locked && <span className="badge">锁定</span>}
                   <span>{t.category_name}</span>
                   <span>·</span>
-                  <span>{t.author_name}</span>
+                  <span className="author-inline">
+                    <AuthorAvatar name={t.author_name} isUser={!!t.user_id} className="avatar-xs" />
+                    {t.author_name}
+                  </span>
                   {t.author_ip && (
                     <>
                       <span>·</span>
@@ -251,6 +290,16 @@ export default async function AdminPage() {
               </div>
             </div>
           ))}
+        </div>
+      </section>
+
+      <section className="audit-section">
+        <h2 className="section-title">用户</h2>
+        <p className="hint" style={{ marginTop: 10 }}>
+          禁用后该用户所有登录状态失效、无法登录、发帖/回复/编辑；重置密码同样会强制其重新登录。
+        </p>
+        <div style={{ marginTop: 14 }}>
+          <AdminUsers users={userItems} />
         </div>
       </section>
 

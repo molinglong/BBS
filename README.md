@@ -128,3 +128,15 @@ backups/ logs/       运行时产物（不入库）
   - 排序参数 `order`：`asc`（**默认**，时间正序/楼层从低到高）、`desc`（最新在前）
 - 翻页链接自动保留当前 `sort` / `order`；`?page=` 超界返回 404
 - 实现：`src/lib/sort.ts`、`src/components/Pagination.tsx`、`src/components/SortTabs.tsx`
+
+## 账号系统（登录 / 注册）
+
+- **双轨身份**：游客照旧（填用户名 + PoW + 15 分钟编辑令牌）；注册用户（用户名 + 密码，scrypt 哈希）登录后发帖/回复免填用户名、免 PoW，可**随时编辑**并**软删除**自己的帖子/回复（管理员可恢复）
+- **接口**：`POST /api/auth/register|login|logout`、`POST /api/auth/claim`；会话 cookie `luntan_user`（HttpOnly / SameSite=Lax / HTTPS 下 Secure / 30 天滑动过期，存 `user_sessions` 可吊销）
+- **注册**：开放注册，需过 PoW + 蜜罐与最短停留；用户名走 `validateUsername`（保留名/敏感词拦截）且不分大小写唯一；密码 8-128 位；限流 3/min + 10/h/IP；**无邮箱找回**，忘记密码由管理员在 `/admin`「用户」重置
+- **登录**：失败统一返回「用户名或密码错误」（用户不存在也做一次哈希防计时枚举）；连续失败 10 次锁 10 分钟（IP + 用户名双计数）；被禁用账号返回 403
+- **认领游客内容**：登录后在 `/account` 点「认领游客内容」，扫描本机 localStorage 的 `luntan:edit:topic:*` / `luntan:edit:reply:*` 令牌逐条认领（`user_id` 绑定并改写 `author_name` 为账号名），成功后移除本地令牌
+- **头像**：`AuthorAvatar` 纯 CSS/SVG —— 游客=幽灵轮廓剪影（`avatar-guest`），登录用户=用户名首字方块（`avatar-user`，黑底白字）；`user_id IS NULL` 的历史内容自动算游客；用于列表、帖子/楼中楼、管理后台
+- **管理**：`/admin`「用户」区可禁用/启用（禁用即吊销全部会话）、重置密码（同时吊销会话）；`POST /api/admin/users`（`action: ban|unban|reset`），写 `admin_audit`
+- **限流**：登录用户发帖/回复仍按 IP 限流（`topic:*` / `reply:*`）；注册 `reg:min|hr:<ip>`
+- **迁移**：`migrations/006_users.sql`（`users`、`user_sessions`、`topics/replies.user_id`）
