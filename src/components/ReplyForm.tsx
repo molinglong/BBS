@@ -107,7 +107,7 @@ export default function ReplyForm({ topicId }: { topicId: number }) {
           <label htmlFor="rf-hp">网站</label>
           <input id="rf-hp" type="text" name="website" value={hp} onChange={(e) => setHp(e.target.value)} tabIndex={-1} autoComplete="off" />
         </div>
-        {notice && <p className="notice">{notice}</p>}
+        {notice && <p className="notice notice-warn">{notice}</p>}
         {error && <p className="form-error">{error}</p>}
         <div className="form-actions">
           <button type="submit" className="btn btn-primary" disabled={submitting}>

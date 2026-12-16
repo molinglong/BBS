@@ -8,6 +8,21 @@
   --rule-soft: #e5e5e5;
   --inv-bg: #000000;
   --inv-fg: #ffffff;
+
+  /* 强对比语义状态色（全填实色，无浅色） */
+  --warn-bg: #fde047;
+  --warn-fg: #000000;
+  --warn-border: #000000;
+  --danger-bg: #dc2626;
+  --danger-fg: #ffffff;
+  --danger-border: #dc2626;
+  --success-bg: #16a34a;
+  --success-fg: #ffffff;
+  --success-border: #16a34a;
+  --info-bg: #1d4ed8;
+  --info-fg: #ffffff;
+  --info-border: #1d4ed8;
+
   --font-sans: 'Hiragino Kaku Gothic ProN', 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei',
     -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -190,15 +205,29 @@ a:hover {
   text-underline-offset: 4px;
 }
 
+.btn-success {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-fg);
+  font-weight: 600;
+}
+
+.btn-success:hover {
+  background: #15803d;
+  border-color: #15803d;
+  color: var(--success-fg);
+}
+
 .btn-danger {
-  border-color: var(--rule-soft);
-  color: var(--muted);
+  border-color: var(--danger-border);
+  color: var(--danger-bg);
+  background: var(--bg);
 }
 
 .btn-danger:hover {
-  border-color: var(--rule);
-  background: var(--inv-bg);
-  color: var(--inv-fg);
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
 }
 
 .btn-danger-text {
@@ -206,7 +235,7 @@ a:hover {
 }
 
 .btn-danger-text:hover {
-  color: var(--ink);
+  color: var(--danger-bg);
 }
 
 /* =========================================================
@@ -406,10 +435,32 @@ a:hover {
   font-weight: 600;
 }
 
+.badge-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-fg);
+  font-weight: 700;
+}
+
 .badge-danger {
-  border-color: var(--rule);
-  color: var(--ink);
-  text-decoration: line-through;
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-fg);
+  font-weight: 600;
+}
+
+.badge-info {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--info-fg);
+  font-weight: 600;
+}
+
+.badge-success {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-fg);
+  font-weight: 600;
 }
 
 /* =========================================================
@@ -1025,10 +1076,10 @@ textarea:focus {
 
 .form-error {
   margin: 0;
-  padding: 8px 12px;
-  border-left: 2px solid var(--rule);
-  background: var(--hover);
-  color: var(--ink);
+  padding: 10px 14px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
   font-size: 13px;
   font-weight: 600;
 }
@@ -1079,12 +1130,33 @@ textarea:focus {
   color: var(--ink);
   padding: 12px 16px;
   font-size: 13px;
-  margin-bottom: 24px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin-bottom: 20px;
+}
+
+.notice-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-fg);
 }
 
 .notice-danger {
-  background: var(--inv-bg);
-  color: var(--inv-fg);
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-fg);
+}
+
+.notice-info {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--info-fg);
+}
+
+.notice-success {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-fg);
 }
 
 .empty {

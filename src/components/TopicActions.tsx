@@ -93,7 +93,7 @@ export default function TopicActions(props: Props) {
           {props.isPending && (
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-small btn-success"
               disabled={busy}
               onClick={() => onAdminAction('approve')}
             >

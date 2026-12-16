@@ -35,7 +35,7 @@ export default function AdminPendingActions({ type, id }: { type: 'topic' | 'rep
 
   return (
     <div className="admin-actions">
-      <button type="button" className="btn btn-small btn-primary" disabled={busy} onClick={() => act('approve')}>
+      <button type="button" className="btn btn-small btn-success" disabled={busy} onClick={() => act('approve')}>
         通过
       </button>
       <button type="button" className="btn btn-small btn-danger" disabled={busy} onClick={() => act('delete')}>

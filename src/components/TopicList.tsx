@@ -49,7 +49,7 @@ export default function TopicList({
                     {t.title}
                   </Link>
                   {t.is_pinned && <span className="badge badge-pin">置顶</span>}
-                  {t.is_locked && <span className="badge">锁定</span>}
+                  {t.is_locked && <span className="badge badge-info">锁定</span>}
                 </div>
                 <div className="topic-mobile-meta">
                   <span>{t.category_name}</span>

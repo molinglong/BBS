@@ -354,7 +354,7 @@ export default function FloorReplies(props: Props) {
             </div>
           )}
 
-          {notice && <p className="notice sub-notice">{notice}</p>}
+          {notice && <p className="notice notice-warn sub-notice">{notice}</p>}
 
           {editorOpen && (
             <form className="sub-editor" onSubmit={onFormSubmit}>

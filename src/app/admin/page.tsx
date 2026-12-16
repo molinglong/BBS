@@ -137,7 +137,7 @@ export default async function AdminPage() {
       </div>
 
       <div
-        className="notice"
+        className={`notice${readOnly ? ' notice-warn' : ''}`}
         style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}
       >
         <span>
@@ -157,7 +157,7 @@ export default async function AdminPage() {
             {pendingTopics.rows.map((t) => (
               <div key={`t${t.id}`} className="pending-item">
                 <div className="admin-meta">
-                  <span className="badge badge-pin">待审帖</span>
+                  <span className="badge badge-warn">待审帖</span>
                   <span>{t.category_name}</span>
                   <span>·</span>
                   <span>{t.author_name}</span>
@@ -181,7 +181,7 @@ export default async function AdminPage() {
             {pendingReplies.rows.map((r) => (
               <div key={`r${r.id}`} className="pending-item">
                 <div className="admin-meta">
-                  <span className="badge badge-pin">待审回复</span>
+                  <span className="badge badge-warn">待审回复</span>
                   <span>{r.author_name}</span>
                   {r.author_ip && (
                     <>
@@ -221,7 +221,7 @@ export default async function AdminPage() {
                 <div className="admin-meta">
                   {t.is_deleted && <span className="badge badge-danger">已删除</span>}
                   {t.is_pinned && <span className="badge badge-pin">置顶</span>}
-                  {t.is_locked && <span className="badge">锁定</span>}
+                  {t.is_locked && <span className="badge badge-info">锁定</span>}
                   <span>{t.category_name}</span>
                   <span>·</span>
                   <span>{t.author_name}</span>

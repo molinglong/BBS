@@ -20,7 +20,7 @@ export default async function NewTopicPage() {
       <div className="page-head">
         <h1 className="page-title">发新帖</h1>
       </div>
-      {readOnly ? <div className="notice">站点维护中，暂时关闭发帖。</div> : <NewTopicForm categories={res.rows} />}
+      {readOnly ? <div className="notice notice-warn">站点维护中，暂时关闭发帖。</div> : <NewTopicForm categories={res.rows} />}
     </>
   );
 }
