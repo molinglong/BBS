@@ -30,6 +30,21 @@ mv "$TMP" "$OUT"
 ls -1t /opt/luntan-backups/luntan-*.sql.gz 2>/dev/null | tail -n +29 | xargs -r rm -f
 echo "[$(date '+%F %T')] backup ok ${OUT} ($(du -k "$OUT" | cut -f1) KB)"
 
+# 媒体附件（图片）备份：容器内 /app/uploads 打包，保留最近 7 份
+if docker exec luntan-app test -d /app/uploads 2>/dev/null; then
+  UP_OUT="/opt/luntan-backups/luntan-uploads-${STAMP}.tar.gz"
+  UP_TMP="${UP_OUT}.tmp"
+  if docker exec luntan-app tar -cz -C /app uploads > "$UP_TMP"; then
+    mv "$UP_TMP" "$UP_OUT"
+    ls -1t /opt/luntan-backups/luntan-uploads-*.tar.gz 2>/dev/null | tail -n +8 | xargs -r rm -f
+    echo "[$(date '+%F %T')] uploads backup ok ${UP_OUT} ($(du -k "$UP_OUT" | cut -f1) KB)"
+  else
+    rm -f "$UP_TMP"
+    notify "[luntan] 媒体附件备份失败 $(date '+%F %T')"
+    echo "[$(date '+%F %T')] uploads backup failed" >&2
+  fi
+fi
+
 DISK=$(df -P / | awk 'NR==2 {gsub(/%/,"",$5); print $5}')
 if [ "${DISK:-0}" -ge 85 ]; then
   notify "[luntan] 磁盘使用率 ${DISK}%（$(date '+%F %T')）"

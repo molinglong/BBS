@@ -1,8 +1,15 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { IconEdit, IconTrash } from '@/components/icons';
+import ImageUploader, {
+  imageFilesFromClipboard,
+  imageFilesFromDrop,
+  type ImageUploaderHandle,
+} from '@/components/ImageUploader';
+import { MAX_ATTACHMENTS, type AttachmentView } from '@/lib/attachmentTypes';
+import EmojiPicker, { insertEmojiAtCursor } from '@/components/EmojiPicker';
 
 const EDIT_WINDOW_MS = 15 * 60 * 1000;
 
@@ -10,6 +17,7 @@ type Props = {
   replyId: number;
   body: string;
   createdAt: string;
+  attachments?: AttachmentView[];
   isAdmin: boolean;
   isOwner: boolean;
   readOnly?: boolean;
@@ -17,11 +25,17 @@ type Props = {
 
 export default function ReplyActions(props: Props) {
   const router = useRouter();
+  const initialAttachments = props.attachments ?? [];
   const [hasToken, setHasToken] = useState(false);
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(props.body);
+  const [editAtts, setEditAtts] = useState<AttachmentView[]>(initialAttachments);
+  const [uploading, setUploading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const uploaderRef = useRef<ImageUploaderHandle | null>(null);
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const canEdit = !props.readOnly && (hasToken || props.isOwner);
   const canDelete = props.isAdmin || (!props.readOnly && props.isOwner);
 
@@ -75,8 +89,13 @@ export default function ReplyActions(props: Props) {
     e.preventDefault();
     const token = localStorage.getItem(`luntan:edit:reply:${props.replyId}`);
     if (!token && !props.isOwner) return;
+    if (props.isOwner && uploading) {
+      setError('图片还在上传中，请稍候再保存');
+      return;
+    }
     const payload: Record<string, unknown> = { body };
     if (token && !props.isOwner) payload.editToken = token;
+    if (props.isOwner) payload.attachmentIds = editAtts.map((a) => a.id);
     const success = await send(payload);
     if (success) {
       setEditing(false);
@@ -102,6 +121,9 @@ export default function ReplyActions(props: Props) {
           aria-label="编辑"
           onClick={() => {
             setBody(props.body);
+            setEditAtts(initialAttachments);
+            setUploading(false);
+            setDragOver(false);
             setError('');
             setEditing(true);
           }}
@@ -122,17 +144,79 @@ export default function ReplyActions(props: Props) {
         </button>
       )}
       {editing && (
-        <form className="inline-edit" onSubmit={onSaveEdit}>
+        <form
+          className={`inline-edit${props.isOwner && dragOver ? ' is-dragover' : ''}`}
+          onSubmit={onSaveEdit}
+          onDragOver={
+            props.isOwner
+              ? (e) => {
+                  if (e.dataTransfer?.types?.includes('Files')) {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }
+                }
+              : undefined
+          }
+          onDragLeave={
+            props.isOwner
+              ? (e) => {
+                  const rt = e.relatedTarget as Node | null;
+                  if (!rt || !e.currentTarget.contains(rt)) setDragOver(false);
+                }
+              : undefined
+          }
+          onDrop={
+            props.isOwner
+              ? (e) => {
+                  if (!e.dataTransfer?.files?.length) return;
+                  e.preventDefault();
+                  setDragOver(false);
+                  const files = imageFilesFromDrop(e);
+                  if (files.length > 0) uploaderRef.current?.addFiles(files);
+                }
+              : undefined
+          }
+        >
           <p className="inline-edit-title">编辑回复</p>
           <textarea
+            ref={bodyRef}
             value={body}
             onChange={(e) => setBody(e.target.value)}
+            onPaste={
+              props.isOwner
+                ? (e) => {
+                    const files = imageFilesFromClipboard(e);
+                    if (files.length > 0) {
+                      e.preventDefault();
+                      uploaderRef.current?.addFiles(files);
+                    }
+                  }
+                : undefined
+            }
             maxLength={5000}
             rows={4}
             required
           />
+          <div className="composer-tools">
+            <EmojiPicker
+              placement="down"
+              onPick={(emoji) => insertEmojiAtCursor(bodyRef.current, emoji, body, setBody)}
+            />
+          </div>
+          {props.isOwner && (
+            <div className="field">
+              <span className="inline-edit-label">图片</span>
+              <ImageUploader
+                ref={uploaderRef}
+                initial={initialAttachments}
+                max={MAX_ATTACHMENTS}
+                onChange={setEditAtts}
+                onBusyChange={setUploading}
+              />
+            </div>
+          )}
           <div className="form-actions">
-            <button type="submit" className="btn btn-primary btn-small" disabled={busy}>
+            <button type="submit" className="btn btn-primary btn-small" disabled={busy || uploading}>
               {busy ? '保存中…' : '保存'}
             </button>
             <button

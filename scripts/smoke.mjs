@@ -618,6 +618,699 @@ try {
 
   await db.query('DELETE FROM replies WHERE topic_id = $1', [searchTopicId]);
   await db.query('DELETE FROM topics WHERE id = $1', [searchTopicId]);
+
+  // 20. direct messages (1v1 chat)
+  await db.query('DELETE FROM rate_limits');
+  r = await api('/api/messages/conversations');
+  check('dm conversations without login 401', r.status === 401);
+  const guestMsgPage = await page('/messages');
+  check('guest /messages redirects to login', guestMsgPage.status === 200 && guestMsgPage.text.includes('登录'));
+
+  const dmRand = Math.random().toString(36).slice(2, 8);
+  const dmUserA = `dma_${dmRand}`;
+  const dmUserB = `dmb_${dmRand}`;
+  r = await api('/api/auth/register', {
+    method: 'POST',
+    body: { username: dmUserA, password: 'smoke-pass-1234' },
+    headers: { 'x-forwarded-for': '198.51.100.71' },
+  });
+  check('dm register user A 200', r.status === 200 && r.data?.ok === true, JSON.stringify(r.data));
+  const dmCookieA = cookieFrom(r.res, 'luntan_user');
+  r = await api('/api/auth/register', {
+    method: 'POST',
+    body: { username: dmUserB, password: 'smoke-pass-1234' },
+    headers: { 'x-forwarded-for': '198.51.100.72' },
+  });
+  check('dm register user B 200', r.status === 200 && r.data?.ok === true, JSON.stringify(r.data));
+  const dmCookieB = cookieFrom(r.res, 'luntan_user');
+  const dmUserC = `dmc_${dmRand}`;
+  const dmUserD = `dmd_${dmRand}`;
+  r = await api('/api/auth/register', {
+    method: 'POST',
+    body: { username: dmUserC, password: 'smoke-pass-1234' },
+    headers: { 'x-forwarded-for': '198.51.100.74' },
+  });
+  check('dm register user C 200', r.status === 200 && r.data?.ok === true, JSON.stringify(r.data));
+  const dmCookieC = cookieFrom(r.res, 'luntan_user');
+  r = await api('/api/auth/register', {
+    method: 'POST',
+    body: { username: dmUserD, password: 'smoke-pass-1234' },
+    headers: { 'x-forwarded-for': '198.51.100.75' },
+  });
+  check('dm register user D 200', r.status === 200 && r.data?.ok === true, JSON.stringify(r.data));
+  const dmCookieD = cookieFrom(r.res, 'luntan_user');
+
+  // unauthenticated / cross-origin guards across all dm endpoints
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: 'x' } });
+  check('dm send without login 401', r.status === 401);
+  r = await api(`/api/messages/with/${dmUserB}`);
+  check('dm thread API without login 401', r.status === 401);
+  r = await api('/api/messages/read', { method: 'POST', body: { username: dmUserB } });
+  check('dm read without login 401', r.status === 401);
+  r = await api('/api/users/block', { method: 'POST', body: { username: dmUserB, blocked: true } });
+  check('dm block without login 401', r.status === 401);
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '跨站' }, cookie: dmCookieA, headers: { Origin: 'http://evil.example' } });
+  check('dm send cross-origin rejected 403', r.status === 403 && String(r.data?.error).includes('来源不合法'), JSON.stringify(r.data));
+  r = await api('/api/messages/read', { method: 'POST', body: { username: dmUserB }, cookie: dmCookieA, headers: { Origin: 'http://evil.example' } });
+  check('dm read cross-origin rejected 403', r.status === 403);
+  r = await api('/api/users/block', { method: 'POST', body: { username: dmUserB, blocked: true }, cookie: dmCookieA, headers: { Origin: 'http://evil.example' } });
+  check('dm block cross-origin rejected 403', r.status === 403);
+
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '你好私信测试' }, cookie: dmCookieA });
+  check('dm send 201', r.status === 201 && r.data?.ok === true && r.data?.message?.id, JSON.stringify(r.data));
+  const dmFirstId = r.data?.message?.id;
+
+  r = await api('/api/messages/conversations', { cookie: dmCookieB });
+  const dmConvB = r.data?.conversations?.[0];
+  check(
+    'dm conversation list for B shows unread 1',
+    r.status === 200 && dmConvB && dmConvB.username === dmUserA && dmConvB.unread === 1 && dmConvB.lastBody === '你好私信测试',
+    JSON.stringify(r.data)
+  );
+  const dmNavSeg = (html) => {
+    const i = html.indexOf('href="/messages"');
+    return i < 0 ? '' : html.slice(i, html.indexOf('</a>', i) + 4);
+  };
+  const dmHomeUnread = await page('/', dmCookieB);
+  check('dm nav unread badge shows count', /nav-count[^>]*>\s*1\s*</.test(dmNavSeg(dmHomeUnread.text)), dmNavSeg(dmHomeUnread.text).slice(0, 300));
+  const dmHomeOwnSend = await page('/', dmCookieA);
+  check(
+    'dm own sent message does not raise sender nav badge',
+    !/nav-count/.test(dmNavSeg(dmHomeOwnSend.text)),
+    dmNavSeg(dmHomeOwnSend.text).slice(-200)
+  );
+  const dmSsrOnlyPage = await page(`/messages/${dmUserA}`, dmCookieB);
+  r = await api('/api/messages/conversations', { cookie: dmCookieB });
+  check(
+    'dm SSR page render does not mark read',
+    dmSsrOnlyPage.status === 200 && r.data?.conversations?.[0]?.unread === 1,
+    JSON.stringify(r.data?.conversations?.[0])
+  );
+
+  r = await api(`/api/messages/with/${dmUserA}`, { cookie: dmCookieB });
+  const dmThreadB = r.data?.thread;
+  check(
+    'dm thread GET returns message and canSend',
+    r.status === 200 && dmThreadB && dmThreadB.messages.length === 1 && dmThreadB.messages[0].body === '你好私信测试' && dmThreadB.messages[0].fromMe === false && dmThreadB.canSend === true,
+    JSON.stringify(r.data)
+  );
+  r = await api('/api/messages/conversations', { cookie: dmCookieB });
+  check('dm unread cleared after opening thread', r.data?.conversations?.[0]?.unread === 0, JSON.stringify(r.data));
+  const dmHomeRead = await page('/', dmCookieB);
+  check(
+    'dm nav unread badge clears after read',
+    !/nav-count/.test(dmNavSeg(dmHomeRead.text)) && dmNavSeg(dmHomeRead.text).includes('私信'),
+    dmNavSeg(dmHomeRead.text).slice(0, 300)
+  );
+
+  r = await api(`/api/messages/with/${dmUserB}`, { cookie: dmCookieA });
+  check(
+    'dm own message shows read after peer opened',
+    r.status === 200 && r.data?.thread?.messages?.[0]?.fromMe === true && r.data?.thread?.messages?.[0]?.read === true,
+    JSON.stringify(r.data)
+  );
+
+  // 非好友陌生人规则：B 回复一条即解锁会话（之后双方可连续发送）
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserA, body: 'B的回复：解锁会话' }, cookie: dmCookieB });
+  check('dm B reply unlocks stranger conversation 201', r.status === 201, JSON.stringify(r.data));
+
+  const dmPageB = await page(`/messages/${dmUserA}`, dmCookieB);
+  check(
+    'dm thread page renders shell with history',
+    dmPageB.status === 200 && dmPageB.text.includes('dm-shell') && dmPageB.text.includes('你好私信测试') && dmPageB.text.includes('发消息给'),
+    String(dmPageB.status)
+  );
+  const dmListPage = await page('/messages', dmCookieB);
+  check('dm list page renders conversation', dmListPage.status === 200 && dmListPage.text.includes(dmUserA) && dmListPage.text.includes('私信'));
+  const dmProfile = await page(`/u/${dmUserA}`, dmCookieB);
+  check('profile shows send message button for logged-in viewer', dmProfile.text.includes(`/messages/${dmUserA}`) && dmProfile.text.includes('发私信'));
+  const dmProfileGuest = await page(`/u/${dmUserA}`);
+  check('profile shows login hint for guest', dmProfileGuest.text.includes('登录后发私信'));
+  const dmHomeB = await page('/', dmCookieB);
+  check('nav shows messages entry for logged-in user', dmHomeB.text.includes('href="/messages"'));
+  const dmSelfProfile = await page(`/u/${dmUserA}`, dmCookieA);
+  check('own profile hides send message button', !dmSelfProfile.text.includes('发私信'));
+  const dmCasePage = await page(`/messages/${dmUserA.toUpperCase()}`, dmCookieB);
+  check('dm thread page username case-insensitive', dmCasePage.status === 200 && dmCasePage.text.includes(dmUserA));
+  let dm404 = await page(`/messages/${dmUserA}/${dmUserB}`, dmCookieA);
+  check('dm page extra path segment 404', dm404.status === 404);
+  dm404 = await page(`/messages/${dmUserA}`, dmCookieA);
+  check('dm page to self 404', dm404.status === 404);
+  dm404 = await page('/messages/no_such_user_zzz', dmCookieA);
+  check('dm page unknown user 404', dm404.status === 404);
+
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserA, body: 'x' }, cookie: dmCookieA });
+  check('dm cannot send to self 400', r.status === 400, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: 'no_such_user_zzz', body: 'x' }, cookie: dmCookieA });
+  check('dm unknown recipient 404', r.status === 404, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '' }, cookie: dmCookieA });
+  check('dm empty body 400', r.status === 400, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: 'a'.repeat(1001) }, cookie: dmCookieA });
+  check('dm message over 1000 chars rejected 400', r.status === 400, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '第一行\n第二行' }, cookie: dmCookieA });
+  check('dm multiline body preserved 201', r.status === 201 && r.data?.message?.body === '第一行\n第二行', JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '<img src=x onerror=alert(1)>' }, cookie: dmCookieA });
+  check('dm html payload fixture 201', r.status === 201, JSON.stringify(r.data));
+  const dmEscPage = await page(`/messages/${dmUserA}`, dmCookieB);
+  check(
+    'dm page escapes html payload',
+    dmEscPage.status === 200 &&
+      dmEscPage.text.includes('&lt;img src=x onerror=alert(1)&gt;') &&
+      !dmEscPage.text.includes('<img src=x onerror=alert(1)>')
+  );
+  r = await api('/api/messages/read', { method: 'POST', body: { username: 'no_such_user_zzz' }, cookie: dmCookieA });
+  check('dm read unknown user 404', r.status === 404);
+
+  const swRow = await db.query(
+    `SELECT w.word FROM sensitive_words w JOIN sensitive_sources s ON s.id = w.source_id WHERE s.enabled AND length(w.word) >= 2 LIMIT 1`
+  );
+  const swWord = swRow.rows[0]?.word ?? null;
+  if (swWord) {
+    r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: `测试 ${swWord} 词语` }, cookie: dmCookieA });
+    const swCnt = await db.query('SELECT count(*)::int AS n FROM direct_messages WHERE body LIKE $1', [`%${swWord}%`]);
+    check('dm sensitive word rejected and not stored', r.status === 400 && swCnt.rows[0].n === 0, JSON.stringify(r.data));
+  }
+
+  // mark-read endpoint
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '第二条消息' }, cookie: dmCookieA });
+  check('dm second message 201', r.status === 201, JSON.stringify(r.data));
+  r = await api('/api/messages/read', { method: 'POST', body: { username: dmUserA }, cookie: dmCookieB });
+  check('dm mark read endpoint 200', r.status === 200 && r.data?.ok === true, JSON.stringify(r.data));
+  const dmUnreadCnt = await db.query(
+    `SELECT count(*)::int AS n FROM direct_messages dm JOIN conversations c ON c.id = dm.conversation_id
+     JOIN users u ON u.id = dm.sender_id
+     WHERE u.username_lower = $1 AND dm.read_at IS NULL`,
+    [dmUserA.toLowerCase()]
+  );
+  check('dm all messages from A marked read', dmUnreadCnt.rows[0].n === 0, JSON.stringify(dmUnreadCnt.rows[0]));
+
+  // privacy: dmVisibility none / following
+  r = await api('/api/auth/privacy', { method: 'POST', body: { dmVisibility: 'none' }, cookie: dmCookieB });
+  check('dm privacy set none 200', r.status === 200 && r.data?.dmVisibility === 'none', JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '不该送达' }, cookie: dmCookieA });
+  check('dm blocked by privacy none 403', r.status === 403, JSON.stringify(r.data));
+  r = await api('/api/auth/privacy', { method: 'POST', body: { dmVisibility: 'following' }, cookie: dmCookieB });
+  check('dm privacy set following 200', r.status === 200 && r.data?.dmVisibility === 'following', JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '不该送达2' }, cookie: dmCookieA });
+  check('dm following rejects non-followed sender 403', r.status === 403, JSON.stringify(r.data));
+  r = await api(`/api/users/${dmUserB}/follow`, { method: 'POST', body: {}, cookie: dmCookieA, headers: { 'x-forwarded-for': '198.51.100.73' } });
+  check('dm A follows B (reverse edge) 200', r.status === 200, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '仅发件人关注不算数' }, cookie: dmCookieA });
+  check('dm following requires recipient follow sender 403', r.status === 403, JSON.stringify(r.data));
+  r = await api(`/api/users/${dmUserA}/follow`, { method: 'POST', body: {}, cookie: dmCookieB, headers: { 'x-forwarded-for': '198.51.100.73' } });
+  check('dm B follows A for privacy test', r.status === 200, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '关注后可发' }, cookie: dmCookieA });
+  check('dm following allows followed user 201', r.status === 201, JSON.stringify(r.data));
+  r = await api('/api/auth/privacy', { method: 'POST', body: { dmVisibility: 'all' }, cookie: dmCookieB });
+  check('dm privacy reset all 200', r.status === 200 && r.data?.dmVisibility === 'all', JSON.stringify(r.data));
+  r = await api('/api/auth/privacy', { method: 'POST', body: { followListVisibility: 'users' }, cookie: dmCookieB });
+  check(
+    'privacy follow-only update keeps dm visibility',
+    r.status === 200 && r.data?.followListVisibility === 'users' && r.data?.dmVisibility === 'all',
+    JSON.stringify(r.data)
+  );
+  r = await api('/api/auth/privacy', { method: 'POST', body: { followListVisibility: 'public', dmVisibility: 'bogus' }, cookie: dmCookieB });
+  check('privacy invalid dmVisibility 400', r.status === 400);
+  r = await api('/api/auth/privacy', { method: 'POST', body: { followListVisibility: 'public' }, cookie: dmCookieB });
+  check('privacy restore follow visibility 200', r.status === 200 && r.data?.followListVisibility === 'public', JSON.stringify(r.data));
+  const dmSettingsPage = await page('/account/settings', dmCookieB);
+  check(
+    'settings page shows dm privacy control',
+    dmSettingsPage.status === 200 && dmSettingsPage.text.includes('谁可以给我发私信') && dmSettingsPage.text.includes('id="privacy-dm"')
+  );
+
+  // block / unblock
+  r = await api('/api/users/block', { method: 'POST', body: { username: dmUserB, blocked: true }, cookie: dmCookieA });
+  check('dm block user 200', r.status === 200 && r.data?.blocked === true, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '被拉黑后' }, cookie: dmCookieA });
+  check('dm blocker cannot send 403', r.status === 403 && String(r.data?.error).includes('拉黑'), JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserA, body: '反向被拉黑' }, cookie: dmCookieB });
+  check('dm blocked user cannot send 403', r.status === 403, JSON.stringify(r.data));
+  r = await api(`/api/messages/with/${dmUserB}`, { cookie: dmCookieA });
+  check('dm thread reports blocked state', r.status === 200 && r.data?.thread?.canSend === false && r.data?.thread?.iBlocked === true, JSON.stringify(r.data));
+  r = await api('/api/users/block', { method: 'POST', body: { username: dmUserB, blocked: false }, cookie: dmCookieA });
+  check('dm unblock user 200', r.status === 200 && r.data?.blocked === false, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: '取消拉黑后可以发' }, cookie: dmCookieA });
+  check('dm send works after unblock 201', r.status === 201, JSON.stringify(r.data));
+  r = await api('/api/users/block', { method: 'POST', body: { username: dmUserA, blocked: true }, cookie: dmCookieA });
+  check('dm block self 400', r.status === 400);
+  r = await api('/api/users/block', { method: 'POST', body: { username: 'no_such_user_zzz', blocked: true }, cookie: dmCookieA });
+  check('dm block unknown user 404', r.status === 404);
+  r = await api('/api/users/block', { method: 'POST', body: { username: dmUserB, blocked: 'yes' }, cookie: dmCookieA });
+  check('dm block invalid payload 400', r.status === 400);
+  await api('/api/users/block', { method: 'POST', body: { username: dmUserB, blocked: true }, cookie: dmCookieA });
+  r = await api('/api/users/block', { method: 'POST', body: { username: dmUserB, blocked: true }, cookie: dmCookieA });
+  check('dm block twice idempotent 200', r.status === 200 && r.data?.blocked === true, JSON.stringify(r.data));
+  await api('/api/users/block', { method: 'POST', body: { username: dmUserB, blocked: false }, cookie: dmCookieA });
+  r = await api('/api/users/block', { method: 'POST', body: { username: dmUserB, blocked: false }, cookie: dmCookieA });
+  check('dm unblock again 200', r.status === 200 && r.data?.blocked === false, JSON.stringify(r.data));
+
+  // rate limit 20/min
+  await db.query("DELETE FROM rate_limits WHERE key LIKE 'dm:%'");
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserA, body: '限流测试' }, cookie: dmCookieB });
+  check('dm rate limit fixture 201', r.status === 201, JSON.stringify(r.data));
+  let dmLastStatus = 0;
+  let dmLastData = null;
+  for (let i = 0; i < 20; i++) {
+    const rr = await api('/api/messages', { method: 'POST', body: { to: dmUserA, body: `刷屏${i}` }, cookie: dmCookieB });
+    dmLastStatus = rr.status;
+    dmLastData = rr.data;
+  }
+  check('dm rate limit 429 after 20/min', dmLastStatus === 429, `${dmLastStatus} ${JSON.stringify(dmLastData)}`);
+  await db.query("DELETE FROM rate_limits WHERE key LIKE 'dm:%'");
+  const dmBIdRow = await db.query('SELECT id FROM users WHERE username_lower = $1', [dmUserB.toLowerCase()]);
+  const dmBId = Number(dmBIdRow.rows[0].id);
+  await db.query(
+    "INSERT INTO rate_limits (key, count, reset_at) VALUES ($1, 200, now() + interval '1 hour') ON CONFLICT (key) DO UPDATE SET count = 200, reset_at = now() + interval '1 hour'",
+    [`dm:hour:${dmBId}`]
+  );
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserA, body: '小时限流测试' }, cookie: dmCookieB });
+  check('dm hourly rate limit 429', r.status === 429 && String(r.data?.error).includes('频繁'), JSON.stringify(r.data));
+  await db.query('DELETE FROM rate_limits WHERE key = $1', [`dm:hour:${dmBId}`]);
+  await db.query("DELETE FROM rate_limits WHERE key LIKE 'dm:%'");
+
+  // SSE stream delivers new message to the other user's connection
+  const curRow = await db.query(
+    `SELECT COALESCE(max(id), 0) AS max_id FROM direct_messages`
+  );
+  const dmAfter = Number(curRow.rows[0].max_id);
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: 'SSE实时消息测试' }, cookie: dmCookieA });
+  check('dm sse fixture 201', r.status === 201 && r.data?.message?.id > dmAfter, JSON.stringify(r.data));
+  const dmSse = await (async () => {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8000);
+    try {
+      const res = await fetch(`${BASE}/api/messages/stream?after=${dmAfter}`, {
+        headers: { Cookie: dmCookieB },
+        signal: ac.signal,
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.status !== 200 || !ct.includes('text/event-stream')) {
+        return { status: res.status, ct, payload: null };
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const idx = buf.indexOf('data: ');
+        if (idx >= 0 && buf.indexOf('\n\n', idx) >= 0) break;
+      }
+      const m = buf.match(/^data: (.+)$/m);
+      return { status: res.status, ct, payload: m ? JSON.parse(m[1]) : null };
+    } catch (e) {
+      return { status: 0, ct: '', payload: null, err: String(e) };
+    } finally {
+      clearTimeout(timer);
+      ac.abort();
+    }
+  })();
+  check(
+    'dm SSE stream pushes new message event',
+    dmSse.status === 200 && dmSse.ct.includes('text/event-stream') && dmSse.payload && dmSse.payload.body === 'SSE实时消息测试' && dmSse.payload.conversationWith === dmUserA && dmSse.payload.fromMe === false,
+    JSON.stringify({ status: dmSse.status, ct: dmSse.ct, payload: dmSse.payload, err: dmSse.err })
+  );
+  r = await api('/api/messages/stream');
+  check('dm SSE without login 401', r.status === 401);
+
+  // SSE Last-Event-ID precedence + own-message event (multi-tab/device sync)
+  const dmPreRow = await db.query('SELECT COALESCE(max(id), 0) AS max_id FROM direct_messages');
+  const dmPreId = Number(dmPreRow.rows[0].max_id);
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: 'SSE游标旧消息' }, cookie: dmCookieA });
+  const dmOldEventId = r.data?.message?.id;
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserA, body: 'SSE游标新消息' }, cookie: dmCookieB });
+  const dmNewEventId = r.data?.message?.id;
+  check('dm sse cursor fixtures 201', dmOldEventId > dmPreId && dmNewEventId > dmOldEventId, `${dmPreId} ${dmOldEventId} ${dmNewEventId}`);
+  const dmSse2 = await (async () => {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8000);
+    try {
+      const res = await fetch(`${BASE}/api/messages/stream?after=0`, {
+        headers: { Cookie: dmCookieB, 'Last-Event-ID': String(dmOldEventId) },
+        signal: ac.signal,
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.status !== 200 || !ct.includes('text/event-stream')) return { status: res.status, ct, payload: null };
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const idx = buf.indexOf('data: ');
+        if (idx >= 0 && buf.indexOf('\n\n', idx) >= 0) break;
+      }
+      const m = buf.match(/^data: (.+)$/m);
+      return { status: res.status, ct, payload: m ? JSON.parse(m[1]) : null };
+    } catch (e) {
+      return { status: 0, ct: '', payload: null, err: String(e) };
+    } finally {
+      clearTimeout(timer);
+      ac.abort();
+    }
+  })();
+  check(
+    'dm SSE honors Last-Event-ID and pushes own message',
+    dmSse2.status === 200 && dmSse2.payload && dmSse2.payload.id === dmNewEventId && dmSse2.payload.fromMe === true && dmSse2.payload.conversationWith === dmUserA,
+    JSON.stringify({ status: dmSse2.status, payload: dmSse2.payload, err: dmSse2.err })
+  );
+
+  // isolation: a third user cannot see A-B messages
+  r = await api('/api/messages/conversations', { cookie: dmCookieC });
+  check('dm isolation: C conversation list empty', r.status === 200 && (r.data?.conversations?.length ?? -1) === 0, JSON.stringify(r.data));
+  r = await api(`/api/messages/with/${dmUserA}`, { cookie: dmCookieC });
+  check('dm isolation: C sees empty thread with A', r.status === 200 && r.data?.thread?.messages?.length === 0, JSON.stringify(r.data));
+  const dmCPage = await page('/messages', dmCookieC);
+  check('dm isolation: C page does not leak A-B content', dmCPage.status === 200 && !dmCPage.text.includes('你好私信测试'));
+
+  // ordering: new conversation with C goes to top of A's list
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserC, body: '给C的新会话' }, cookie: dmCookieA });
+  check('dm A to C new conversation 201', r.status === 201, JSON.stringify(r.data));
+  r = await api('/api/messages/conversations', { cookie: dmCookieA });
+  const dmConvNames = (r.data?.conversations || []).map((c) => c.username);
+  check('dm conversation list orders by latest message', dmConvNames[0] === dmUserC && dmConvNames.includes(dmUserB), JSON.stringify(dmConvNames));
+
+  // concurrent first messages both directions create a single conversation
+  const dmConc = await Promise.all([
+    api('/api/messages', { method: 'POST', body: { to: dmUserD, body: '并发C到D' }, cookie: dmCookieC }),
+    api('/api/messages', { method: 'POST', body: { to: dmUserC, body: '并发D到C' }, cookie: dmCookieD }),
+  ]);
+  check('dm concurrent cross sends both 201', dmConc[0].status === 201 && dmConc[1].status === 201, JSON.stringify(dmConc.map((x) => x.status)));
+  const dmConcDb = await db.query(
+    `SELECT
+       (SELECT count(*)::int FROM conversations c JOIN users a ON a.id = c.user_low JOIN users b ON b.id = c.user_high
+        WHERE a.username_lower = ANY($1::text[]) AND b.username_lower = ANY($1::text[])) AS convs,
+       (SELECT count(*)::int FROM direct_messages m JOIN conversations c ON c.id = m.conversation_id
+        JOIN users a ON a.id = c.user_low JOIN users b ON b.id = c.user_high
+        WHERE a.username_lower = ANY($1::text[]) AND b.username_lower = ANY($1::text[])) AS msgs`,
+    [[dmUserC.toLowerCase(), dmUserD.toLowerCase()]]
+  );
+  check(
+    'dm concurrent sends share one conversation and both messages',
+    dmConcDb.rows[0].convs === 1 && dmConcDb.rows[0].msgs === 2,
+    JSON.stringify(dmConcDb.rows[0])
+  );
+
+  // banned counterpart: hidden from list, unread badge excluded, thread/send 404
+  const dmHomeBeforeBan = await page('/', dmCookieA);
+  check('dm nav badge present before ban', /nav-count/.test(dmNavSeg(dmHomeBeforeBan.text)), dmNavSeg(dmHomeBeforeBan.text).slice(0, 200));
+  await db.query('UPDATE users SET is_banned = true WHERE username_lower = $1', [dmUserB.toLowerCase()]);
+  r = await api(`/api/messages/with/${dmUserB}`, { cookie: dmCookieA });
+  check('dm thread with banned user 404', r.status === 404, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: dmUserB, body: 'x' }, cookie: dmCookieA });
+  check('dm send to banned user 404', r.status === 404, JSON.stringify(r.data));
+  r = await api('/api/messages/conversations', { cookie: dmCookieA });
+  check(
+    'dm banned conversation hidden from list',
+    r.status === 200 && !(r.data?.conversations || []).some((c) => c.username === dmUserB),
+    JSON.stringify((r.data?.conversations || []).map((c) => c.username))
+  );
+  const dmHomeBan = await page('/', dmCookieA);
+  check('dm nav unread badge excludes banned sender', !/nav-count/.test(dmNavSeg(dmHomeBan.text)), dmNavSeg(dmHomeBan.text).slice(-260));
+
+  // cleanup dm fixture data
+  const dmAllLow = [dmUserA, dmUserB, dmUserC, dmUserD].map((x) => x.toLowerCase());
+  await db.query(
+    `DELETE FROM conversations WHERE user_low IN (SELECT id FROM users WHERE username_lower = ANY($1::text[]))
+        OR user_high IN (SELECT id FROM users WHERE username_lower = ANY($1::text[]))`,
+    [dmAllLow]
+  );
+  await db.query(
+    `DELETE FROM user_blocks WHERE blocker_id IN (SELECT id FROM users WHERE username_lower = ANY($1::text[]))`,
+    [dmAllLow]
+  );
+  await db.query('DELETE FROM users WHERE username_lower = ANY($1::text[])', [dmAllLow]);
+  await db.query("DELETE FROM rate_limits WHERE key LIKE 'dm:%' OR key LIKE 'block:%' OR key LIKE 'follow:%'");
+
+  // 21. friends (mutual-follow = friend) + stranger greeting limit + dm privacy friends
+  await db.query("DELETE FROM rate_limits WHERE key LIKE 'friend%' OR key LIKE 'dm:%'");
+  const frRand = Math.random().toString(36).slice(2, 8);
+  const frA = `fra_${frRand}`;
+  const frB = `frb_${frRand}`;
+  const frC = `frc_${frRand}`;
+  const frD = `frd_${frRand}`;
+  const frRegister = async (name, ip) => {
+    const rr = await api('/api/auth/register', {
+      method: 'POST',
+      body: { username: name, password: 'smoke-pass-1234' },
+      headers: { 'x-forwarded-for': ip },
+    });
+    check(`friend register ${name} 200`, rr.status === 200 && rr.data?.ok === true, JSON.stringify(rr.data));
+    return cookieFrom(rr.res, 'luntan_user');
+  };
+  const frCookieA = await frRegister(frA, '198.51.100.91');
+  const frCookieB = await frRegister(frB, '198.51.100.92');
+  const frCookieC = await frRegister(frC, '198.51.100.93');
+  const frCookieD = await frRegister(frD, '198.51.100.94');
+  const frApi = (name, action, cookie, headers = {}) =>
+    api(`/api/friends/${name}`, { method: 'POST', body: { action }, cookie, headers });
+
+  // guards
+  r = await frApi(frB, 'request', undefined);
+  check('friend request without login 401', r.status === 401);
+  r = await frApi(frB, 'request', frCookieA, { Origin: 'http://evil.example' });
+  check('friend request cross-origin 403', r.status === 403);
+  r = await frApi(frB, 'poke', frCookieA);
+  check('friend invalid action 400', r.status === 400);
+  r = await frApi(frA, 'request', frCookieA);
+  check('friend request self 400', r.status === 400);
+  r = await frApi('no_such_user_zzz', 'request', frCookieA);
+  check('friend request unknown user 404', r.status === 404);
+
+  // profile states before any relation
+  const frProfileAB = await page(`/u/${frB}`, frCookieA);
+  check('profile shows add friend button', frProfileAB.status === 200 && frProfileAB.text.includes('加好友'));
+  const frProfileGuest = await page(`/u/${frB}`);
+  check('guest profile shows login add friend', frProfileGuest.text.includes('加好友') && frProfileGuest.text.includes('/login'));
+
+  // A requests B
+  r = await frApi(frB, 'request', frCookieA);
+  check(
+    'friend request sets outgoing pending and follows',
+    r.status === 200 && r.data?.state?.outgoingPending === true && r.data?.state?.following === true && r.data?.state?.friend === false,
+    JSON.stringify(r.data)
+  );
+  const frReqDb = await db.query(
+    `SELECT count(*)::int AS n FROM friend_requests fr JOIN users a ON a.id=fr.from_id JOIN users b ON b.id=fr.to_id
+     WHERE a.username_lower=$1 AND b.username_lower=$2`,
+    [frA.toLowerCase(), frB.toLowerCase()]
+  );
+  check('friend request row stored', frReqDb.rows[0].n === 1);
+  r = await frApi(frB, 'request', frCookieA);
+  check('friend request twice idempotent pending', r.status === 200 && r.data?.state?.outgoingPending === true, JSON.stringify(r.data));
+  const frReqDb2 = await db.query(
+    `SELECT count(*)::int AS n FROM friend_requests fr JOIN users a ON a.id=fr.from_id JOIN users b ON b.id=fr.to_id
+     WHERE a.username_lower=$1 AND b.username_lower=$2`,
+    [frA.toLowerCase(), frB.toLowerCase()]
+  );
+  check('friend request still single row after repeat', frReqDb2.rows[0].n === 1);
+  const frNotifB = await db.query(
+    `SELECT count(*)::int AS n FROM notifications n JOIN users u ON u.id=n.user_id
+     WHERE u.username_lower=$1 AND n.type='friend_request' AND NOT n.is_read`,
+    [frB.toLowerCase()]
+  );
+  check('friend_request notification created deduped', frNotifB.rows[0].n === 1, JSON.stringify(frNotifB.rows[0]));
+
+  const frProfilePending = await page(`/u/${frB}`, frCookieA);
+  check('profile shows applied pending state', frProfilePending.text.includes('已申请'));
+  const frProfileIncoming = await page(`/u/${frA}`, frCookieB);
+  check(
+    'profile shows accept/ignore for incoming request',
+    frProfileIncoming.text.includes('同意') && frProfileIncoming.text.includes('忽略') && frProfileIncoming.text.includes('请求加你为好友')
+  );
+  const frNotifPageB = await page('/notifications', frCookieB);
+  check(
+    'notifications page shows friend request with actions',
+    frNotifPageB.status === 200 && frNotifPageB.text.includes('请求加你为好友') && frNotifPageB.text.includes('同意') && frNotifPageB.text.includes('忽略')
+  );
+
+  // B accepts A
+  r = await frApi(frA, 'accept', frCookieB);
+  check(
+    'friend accept makes mutual friend',
+    r.status === 200 && r.data?.state?.friend === true && r.data?.state?.following === true && r.data?.state?.followsYou === true,
+    JSON.stringify(r.data)
+  );
+  const frEdges = await db.query(
+    `SELECT
+       (SELECT count(*)::int FROM follows f JOIN users a ON a.id=f.follower_id JOIN users b ON b.id=f.followee_id
+        WHERE a.username_lower=ANY($1::text[]) AND b.username_lower=ANY($1::text[])) AS edges,
+       (SELECT count(*)::int FROM friend_requests fr JOIN users a ON a.id=fr.from_id JOIN users b ON b.id=fr.to_id
+        WHERE a.username_lower=ANY($1::text[]) AND b.username_lower=ANY($1::text[])) AS reqs`,
+    [[frA.toLowerCase(), frB.toLowerCase()]]
+  );
+  check('friend accept stores mutual follows and clears requests', frEdges.rows[0].edges === 2 && frEdges.rows[0].reqs === 0, JSON.stringify(frEdges.rows[0]));
+  const frNotifA = await page('/notifications', frCookieA);
+  check('requester gets friend_accept notification', frNotifA.text.includes('和你成为了好友'));
+  r = await api('/api/friends');
+  check('friends list API without login 401', r.status === 401);
+  r = await api('/api/friends', { cookie: frCookieA });
+  check(
+    'friends list API returns accepted friend',
+    r.status === 200 && (r.data?.friends || []).some((f) => f.username === frB),
+    JSON.stringify(r.data)
+  );
+  const frNotifBRead = await db.query(
+    `SELECT count(*)::int AS n FROM notifications n JOIN users u ON u.id=n.user_id
+     WHERE u.username_lower=$1 AND n.type='friend_request' AND NOT n.is_read`,
+    [frB.toLowerCase()]
+  );
+  check('friend_request notification marked read after accept', frNotifBRead.rows[0].n === 0, JSON.stringify(frNotifBRead.rows[0]));
+
+  const frPageB = await page(`/u/${frA}/friends`);
+  check('friends page lists mutual friend', frPageB.status === 200 && frPageB.text.includes(frB) && frPageB.text.includes('好友'));
+  const frProfileCount = await page(`/u/${frA}`, frCookieB);
+  check(
+    'profile shows friend count link',
+    frProfileCount.text.includes(`/u/${frA}/friends`) && /好友\s*(<!-- -->\s*)?1/.test(frProfileCount.text),
+    frProfileCount.text.slice(Math.max(0, frProfileCount.text.indexOf('/friends') - 80), frProfileCount.text.indexOf('/friends') + 120)
+  );
+  r = await api('/api/auth/privacy', { method: 'POST', body: { followListVisibility: 'private' }, cookie: frCookieA });
+  const frPagePrivate = await page(`/u/${frA}/friends`);
+  check('private visibility hides friends list from guest', frPagePrivate.status === 200 && frPagePrivate.text.includes('没有公开好友列表'));
+  await api('/api/auth/privacy', { method: 'POST', body: { followListVisibility: 'public' }, cookie: frCookieA });
+
+  // friends can send multiple dm right away
+  r = await api('/api/messages', { method: 'POST', body: { to: frB, body: '好友消息1' }, cookie: frCookieA });
+  check('friend dm send 1 201 with isFriend', r.status === 201 && r.data?.isFriend === true, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: frB, body: '好友消息2' }, cookie: frCookieA });
+  check('friend dm send 2 allowed 201', r.status === 201, JSON.stringify(r.data));
+  r = await api('/api/messages/conversations', { cookie: frCookieA });
+  check('conversation item reports isFriend true', r.data?.conversations?.[0]?.isFriend === true, JSON.stringify(r.data?.conversations?.[0]));
+  r = await api(`/api/messages/with/${frB}`, { cookie: frCookieA });
+  check('thread reports isFriend true', r.data?.thread?.isFriend === true && r.data?.thread?.canSend === true, JSON.stringify(r.data?.thread?.canSend));
+
+  // B removes A: bilateral解除
+  r = await frApi(frA, 'remove', frCookieB);
+  check(
+    'remove friend bilateral',
+    r.status === 200 && r.data?.state?.friend === false && r.data?.state?.following === false && r.data?.state?.followsYou === false,
+    JSON.stringify(r.data)
+  );
+  const frEdgesAfter = await db.query(
+    `SELECT count(*)::int AS n FROM follows f JOIN users a ON a.id=f.follower_id JOIN users b ON b.id=f.followee_id
+     WHERE a.username_lower=ANY($1::text[]) AND b.username_lower=ANY($1::text[])`,
+    [[frA.toLowerCase(), frB.toLowerCase()]]
+  );
+  check('remove friend deletes both follow edges', frEdgesAfter.rows[0].n === 0, JSON.stringify(frEdgesAfter.rows[0]));
+  const frPageEmpty = await page(`/u/${frA}/friends`);
+  check(
+    'friends page empty after remove',
+    frPageEmpty.status === 200 && frPageEmpty.text.includes('还没有好友') && !frPageEmpty.text.includes(frB),
+    frPageEmpty.text.slice(0, 200)
+  );
+
+  // stranger limit on existing conversation (A sent 2, B never replied)
+  r = await api('/api/messages', { method: 'POST', body: { to: frB, body: '非好友继续发' }, cookie: frCookieA });
+  check('stranger limit blocks second message before reply 403', r.status === 403 && String(r.data?.error).includes('好友'), JSON.stringify(r.data));
+  r = await api(`/api/messages/with/${frB}`, { cookie: frCookieA });
+  check(
+    'thread shows stranger limit reason',
+    r.status === 200 && r.data?.thread?.canSend === false && r.data?.thread?.isFriend === false && String(r.data?.thread?.reason).includes('1 条'),
+    JSON.stringify(r.data?.thread)
+  );
+  r = await api('/api/messages', { method: 'POST', body: { to: frA, body: 'B回复解锁' }, cookie: frCookieB });
+  check('stranger recipient reply allowed 201', r.status === 201, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: frB, body: '解锁后继续聊' }, cookie: frCookieA });
+  check('conversation unlocked after reply 201', r.status === 201, JSON.stringify(r.data));
+  r = await api('/api/messages/conversations', { cookie: frCookieA });
+  const frConvB = (r.data?.conversations || []).find((c) => c.username === frB);
+  check('non-friend conversation reports isFriend false', frConvB && frConvB.isFriend === false, JSON.stringify(frConvB));
+
+  // fresh stranger C: first greeting allowed, second blocked, reply unlocks
+  r = await api('/api/messages', { method: 'POST', body: { to: frC, body: '第一条打招呼' }, cookie: frCookieA });
+  check('stranger first greeting 201', r.status === 201, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: frC, body: '第二条应被拦' }, cookie: frCookieA });
+  check('stranger second message before reply 403', r.status === 403, JSON.stringify(r.data));
+  r = await api(`/api/messages/with/${frA}`, { cookie: frCookieC });
+  check('recipient can still reply to greeting', r.status === 200 && r.data?.thread?.canSend === true, JSON.stringify(r.data?.thread?.canSend));
+  r = await api('/api/messages', { method: 'POST', body: { to: frA, body: 'C回复' }, cookie: frCookieC });
+  check('stranger C reply 201', r.status === 201, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: frC, body: '解锁第二条' }, cookie: frCookieA });
+  check('stranger unlocked after reply 201', r.status === 201, JSON.stringify(r.data));
+
+  // auto friend when target already follows me
+  r = await api(`/api/users/${frA}/follow`, { method: 'POST', body: {}, cookie: frCookieC, headers: { 'x-forwarded-for': '198.51.100.95' } });
+  check('C follows A fixture 200', r.status === 200, JSON.stringify(r.data));
+  r = await frApi(frC, 'request', frCookieA);
+  check('request auto-accepts when target follows me', r.status === 200 && r.data?.state?.friend === true, JSON.stringify(r.data));
+  const frPendAfterAuto = await db.query(
+    `SELECT count(*)::int AS n FROM friend_requests fr JOIN users a ON a.id=fr.from_id JOIN users b ON b.id=fr.to_id
+     WHERE a.username_lower=ANY($1::text[]) AND b.username_lower=ANY($1::text[])`,
+    [[frA.toLowerCase(), frC.toLowerCase()]]
+  );
+  check('no pending request left after auto friend', frPendAfterAuto.rows[0].n === 0);
+
+  // ignore & cancel & 回关 flow with fresh D
+  r = await frApi(frA, 'request', frCookieD);
+  check('D requests A pending 200', r.status === 200 && r.data?.state?.outgoingPending === true, JSON.stringify(r.data));
+  r = await api('/api/friends', { cookie: frCookieA });
+  check(
+    'friends list API returns incoming request',
+    r.status === 200 && (r.data?.incoming || []).some((f) => f.username === frD),
+    JSON.stringify(r.data)
+  );
+  const frMsgPageA = await page('/messages', frCookieA);
+  const frMsgTabs = frMsgPageA.text.slice(frMsgPageA.text.indexOf('dm-side-tabs'), frMsgPageA.text.indexOf('dm-side-tabs') + 900);
+  check(
+    'messages page shows friends tab with pending badge',
+    frMsgPageA.status === 200 && frMsgPageA.text.includes('dm-side-tabs') && frMsgTabs.includes('好友') && /nav-count[^>]*>\s*1\s*</.test(frMsgTabs),
+    frMsgTabs.slice(0, 300)
+  );
+  r = await frApi(frD, 'ignore', frCookieA);
+  check(
+    'ignore clears incoming pending keeps follow',
+    r.status === 200 && r.data?.state?.incomingPending === false && r.data?.state?.friend === false && r.data?.state?.followsYou === true,
+    JSON.stringify(r.data)
+  );
+  const frReqGone = await db.query(
+    `SELECT count(*)::int AS n FROM friend_requests fr JOIN users a ON a.id=fr.from_id JOIN users b ON b.id=fr.to_id
+     WHERE a.username_lower=$1 AND b.username_lower=$2`,
+    [frD.toLowerCase(), frA.toLowerCase()]
+  );
+  check('ignore deletes friend request row', frReqGone.rows[0].n === 0);
+  const frProfileBack = await page(`/u/${frD}`, frCookieA);
+  check('profile shows follow-back button after ignore', frProfileBack.text.includes('回关'));
+  r = await frApi(frD, 'request', frCookieA);
+  check('follow-back makes friend immediately', r.status === 200 && r.data?.state?.friend === true, JSON.stringify(r.data));
+  r = await frApi(frD, 'remove', frCookieA);
+  check('remove D/A friend 200', r.status === 200 && r.data?.state?.friend === false, JSON.stringify(r.data));
+
+  // cancel outgoing pending keeps follow
+  r = await frApi(frB, 'request', frCookieD);
+  check('D requests B pending fixture', r.status === 200 && r.data?.state?.outgoingPending === true, JSON.stringify(r.data));
+  r = await frApi(frB, 'cancel', frCookieD);
+  check(
+    'cancel outgoing request keeps follow',
+    r.status === 200 && r.data?.state?.outgoingPending === false && r.data?.state?.following === true && r.data?.state?.friend === false,
+    JSON.stringify(r.data)
+  );
+
+  // dm privacy friends option
+  r = await api('/api/auth/privacy', { method: 'POST', body: { dmVisibility: 'friends' }, cookie: frCookieC });
+  check('dm privacy friends accepted', r.status === 200 && r.data?.dmVisibility === 'friends', JSON.stringify(r.data));
+  r = await api('/api/auth/privacy', { method: 'POST', body: { dmVisibility: 'bogus' }, cookie: frCookieC });
+  check('dm privacy invalid value 400', r.status === 400);
+  r = await api('/api/messages', { method: 'POST', body: { to: frC, body: '非好友不该送达' }, cookie: frCookieB });
+  check('dm privacy friends rejects non-friend 403', r.status === 403, JSON.stringify(r.data));
+  r = await api('/api/messages', { method: 'POST', body: { to: frC, body: '好友可以送达' }, cookie: frCookieA });
+  check('dm privacy friends allows friend 201', r.status === 201, JSON.stringify(r.data));
+  const frSettings = await page('/account/settings', frCookieC);
+  check('settings page shows friends dm option', frSettings.status === 200 && frSettings.text.includes('仅好友'));
+  await api('/api/auth/privacy', { method: 'POST', body: { dmVisibility: 'all' }, cookie: frCookieC });
+
+  // cleanup friends fixtures
+  const frLows = [frA, frB, frC, frD].map((x) => x.toLowerCase());
+  await db.query(
+    `DELETE FROM conversations WHERE user_low IN (SELECT id FROM users WHERE username_lower = ANY($1::text[]))
+        OR user_high IN (SELECT id FROM users WHERE username_lower = ANY($1::text[]))`,
+    [frLows]
+  );
+  await db.query('DELETE FROM users WHERE username_lower = ANY($1::text[])', [frLows]);
+  await db.query("DELETE FROM rate_limits WHERE key LIKE 'friend%' OR key LIKE 'dm:%' OR key LIKE 'follow:%'");
 } finally {
   await db.end();
 }

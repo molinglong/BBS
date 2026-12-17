@@ -9,6 +9,8 @@ import { IconReply, IconTrash } from '@/components/icons';
 import AuthorAvatar from '@/components/AuthorAvatar';
 import ReplyActions from '@/components/ReplyActions';
 import LikeButton from '@/components/LikeButton';
+import EmojiPicker, { insertEmojiAtCursor } from '@/components/EmojiPicker';
+import type { AttachmentView } from '@/lib/attachmentTypes';
 
 export type SubReplyItem = {
   id: number;
@@ -28,6 +30,7 @@ type Props = {
   authorIsUser: boolean;
   authorIsOwner: boolean;
   body: string;
+  attachments?: AttachmentView[];
   createdAtIso: string;
   createdAtText: string;
   edited: boolean;
@@ -265,6 +268,7 @@ export default function FloorReplies(props: Props) {
         <ReplyActions
           replyId={props.replyId}
           body={props.body}
+          attachments={props.attachments ?? []}
           createdAt={props.createdAtIso}
           isAdmin={props.isAdmin}
           isOwner={props.authorIsOwner}
@@ -456,6 +460,11 @@ export default function FloorReplies(props: Props) {
                   aria-label="回复内容"
                   className="sub-text-input"
                   required
+                />
+                <EmojiPicker
+                  placement="up"
+                  align="right"
+                  onPick={(emoji) => insertEmojiAtCursor(inputRef.current, emoji, draft, setDraft)}
                 />
                 <button type="submit" className="btn btn-primary btn-small" disabled={submitting}>
                   {submitting ? '发送中…' : '回复'}

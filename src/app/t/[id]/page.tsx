@@ -16,6 +16,8 @@ import FloorReplies, { type SubReplyItem } from '@/components/FloorReplies';
 import ScrollToReplyButton from '@/components/ScrollToReplyButton';
 import AuthorAvatar from '@/components/AuthorAvatar';
 import LikeButton from '@/components/LikeButton';
+import AttachmentGallery from '@/components/AttachmentGallery';
+import { getAttachmentMap } from '@/lib/uploads';
 import { IconClock, IconLock, IconPin } from '@/components/icons';
 
 export const dynamic = 'force-dynamic';
@@ -130,6 +132,8 @@ export default async function TopicPage({
 
   // 本页主贴 + 主回复的点赞数与当前用户是否已赞
   const pageReplyIds = replies.map((r) => r.id);
+  const attMap = await getAttachmentMap(topicId, pageReplyIds.map(Number));
+  const topicAtts = attMap.get(`topic:${topicId}`) ?? [];
   const emptyLikedRows: { target_type: string; target_id: string }[] = [];
   const [likeCountsRes, likedRes] = await Promise.all([
     pool.query<{ target_type: string; target_id: string; n: number }>(
@@ -275,6 +279,7 @@ export default async function TopicPage({
           </div>
           <div className="tb-content-col">
             <div className="post-body">{topic.body}</div>
+            {topicAtts.length > 0 && <AttachmentGallery items={topicAtts} canReport={currentUser !== null} />}
             <div className="tb-tail">
               {canReply && <ScrollToReplyButton />}
               <LikeButton
@@ -288,6 +293,7 @@ export default async function TopicPage({
                 topicId={topicId}
                 title={topic.title}
                 body={topic.body}
+                attachments={topicAtts}
                 createdAt={topic.created_at.toISOString()}
                 isAdmin={isAdmin}
                 isOwner={isTopicOwner}
@@ -325,6 +331,7 @@ export default async function TopicPage({
           const floor = order === 'desc' ? totalTopReplies - pos + 1 : pos + 2;
           const isOp = r.author_name === topic.author_name;
           const sub = subMap.get(r.id);
+          const replyAtts = attMap.get(`reply:${r.id}`) ?? [];
           const isReplyOwner =
             currentUserId !== null && r.user_id !== null && Number(r.user_id) === currentUserId;
           return (
@@ -360,6 +367,7 @@ export default async function TopicPage({
               </div>
               <div className="tb-content-col">
                 <div className="post-body">{r.body}</div>
+                {replyAtts.length > 0 && <AttachmentGallery items={replyAtts} canReport={currentUser !== null} />}
                 <div>
                   <FloorReplies
                     topicId={topicId}
@@ -370,6 +378,7 @@ export default async function TopicPage({
                     authorIsUser={!!r.user_id}
                     authorIsOwner={isReplyOwner}
                     body={r.body}
+                    attachments={replyAtts}
                     createdAtIso={r.created_at.toISOString()}
                     createdAtText={formatTime(r.created_at)}
                     edited={wasEdited(r.created_at, r.updated_at)}

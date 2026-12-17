@@ -8,7 +8,9 @@ import AuthorAvatar from '@/components/AuthorAvatar';
 import Pagination from '@/components/Pagination';
 import TopicActions from '@/components/TopicActions';
 import ReplyActions from '@/components/ReplyActions';
-import FollowButton from '@/components/FollowButton';
+import FriendButton from '@/components/FriendButton';
+import { getFriendCount, getFriendState, type FriendState } from '@/lib/friends';
+import { IconMessage } from '@/components/icons';
 import { canViewFollowLists, normalizeFollowVisibility } from '@/lib/follows';
 
 export const dynamic = 'force-dynamic';
@@ -86,15 +88,10 @@ export default async function UserProfilePage({
     [uid]
   );
   const followCounts = followCountsRes.rows[0];
-  let rel = { following: false, followsYou: false };
+  const friendCount = canSeeFollows ? await getFriendCount(uid) : 0;
+  let rel: FriendState | null = null;
   if (viewer && !isOwner) {
-    const relRes = await pool.query<{ following: boolean; follows_you: boolean }>(
-      `SELECT
-         EXISTS(SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2) AS following,
-         EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = $1) AS follows_you`,
-      [viewer.id, uid]
-    );
-    rel = { following: relRes.rows[0].following, followsYou: relRes.rows[0].follows_you };
+    rel = await getFriendState(viewer.id, uid);
   }
 
   const topicVis = isOwner ? '' : 'AND NOT t.is_deleted AND NOT t.is_pending';
@@ -176,27 +173,41 @@ export default async function UserProfilePage({
                 <span>
                   <Link href={`${profilePath}/followers`}>粉丝 {followCounts.followers}</Link>
                 </span>
+                <span>·</span>
+                <span>
+                  <Link href={`${profilePath}/friends`}>好友 {friendCount}</Link>
+                </span>
               </>
             ) : followVisibility === 'users' && !viewer ? (
               <>
                 <span>·</span>
-                <span>关注与粉丝仅登录后可见</span>
+                <span>关注、粉丝与好友仅登录后可见</span>
               </>
             ) : null}
           </div>
         </div>
         {!isOwner && (
           <div className="profile-actions">
-            {viewer ? (
-              <FollowButton
-                username={profile.username}
-                initialFollowing={rel.following}
-                initialFollowsYou={rel.followsYou}
-              />
+            {viewer && rel ? (
+              <>
+                <FriendButton username={profile.username} initial={rel} />
+                <Link
+                  href={`/messages/${encodeURIComponent(profile.username)}`}
+                  className="btn btn-small"
+                  prefetch={false}
+                >
+                  <IconMessage /> 发私信
+                </Link>
+              </>
             ) : (
-              <Link href="/login" className="btn btn-primary btn-small">
-                关注
-              </Link>
+              <>
+                <Link href="/login" className="btn btn-primary btn-small">
+                  加好友
+                </Link>
+                <Link href="/login" className="btn btn-small">
+                  登录后发私信
+                </Link>
+              </>
             )}
           </div>
         )}

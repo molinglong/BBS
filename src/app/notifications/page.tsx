@@ -53,6 +53,18 @@ export default async function NotificationsPage() {
   );
 
   const items: NotificationItem[] = r.rows.map((row) => {
+    if (row.type === 'friend_request' || row.type === 'friend_accept') {
+      return {
+        id: Number(row.id),
+        kind: row.type === 'friend_request' ? 'friend_request' : 'friend_accept',
+        unread: !row.is_read,
+        actorName: row.actor_name,
+        excerpt: '',
+        topicTitle: '',
+        href: `/u/${encodeURIComponent(row.actor_name)}`,
+        createdAtText: formatTime(row.created_at),
+      };
+    }
     if (row.type === 'follow') {
       return {
         id: Number(row.id),

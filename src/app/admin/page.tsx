@@ -15,6 +15,8 @@ import AdminIpActions from '@/components/AdminIpActions';
 import LogoutButton from '@/components/LogoutButton';
 import LogoutAllButton from '@/components/LogoutAllButton';
 import AdminUsers, { type AdminUserItem } from '@/components/AdminUsers';
+import AdminReportActions from '@/components/AdminReportActions';
+import { attachmentUrl } from '@/lib/uploads';
 import AuthorAvatar from '@/components/AuthorAvatar';
 import { IconBan, IconClock, IconGear, IconShield } from '@/components/icons';
 
@@ -80,6 +82,21 @@ type UserRow = {
   reply_count: number;
 };
 
+type ReportRow = {
+  attachment_id: string;
+  storage_key: string;
+  uploader_id: string;
+  uploader_name: string;
+  owner_type: string | null;
+  owner_id: string | null;
+  reply_topic_id: string | null;
+  report_count: number;
+  reasons: string;
+  reporters: string;
+  last_reported_at: Date;
+  uploaded_at: Date;
+};
+
 export default async function AdminPage() {
   const cookieStore = await cookies();
   if (!(await isAdminSession(cookieStore.get(ADMIN_COOKIE)?.value))) {
@@ -94,7 +111,7 @@ export default async function AdminPage() {
   }
 
   const pool = getPool();
-  const [res, auditRes, pendingTopics, pendingReplies, sources, customWords, bans, readOnlyRaw, usersRes] = await Promise.all([
+  const [res, auditRes, pendingTopics, pendingReplies, sources, customWords, bans, readOnlyRaw, usersRes, reportsRes] = await Promise.all([
     pool.query<AdminTopic>(
       `SELECT t.id, t.title, t.author_name, t.user_id, t.author_ip, t.is_pinned, t.is_locked, t.is_deleted,
               t.created_at, t.reply_count, t.view_count, c.name AS category_name
@@ -137,6 +154,23 @@ export default async function AdminPage() {
        FROM users u
        ORDER BY u.created_at DESC
        LIMIT 200`
+    ),
+    pool.query<ReportRow>(
+      `SELECT a.id AS attachment_id, a.storage_key, a.user_id AS uploader_id, u.username AS uploader_name,
+              a.owner_type, a.owner_id, r.topic_id AS reply_topic_id,
+              count(ar.id)::int AS report_count,
+              string_agg(DISTINCT ar.reason, '；') AS reasons,
+              string_agg(DISTINCT ru.username, '、') AS reporters,
+              MAX(ar.created_at) AS last_reported_at,
+              a.created_at AS uploaded_at
+       FROM attachment_reports ar
+       JOIN attachments a ON a.id = ar.attachment_id AND NOT a.is_deleted
+       JOIN users u ON u.id = a.user_id
+       JOIN users ru ON ru.id = ar.reporter_user_id
+       LEFT JOIN replies r ON a.owner_type = 'reply' AND a.owner_id = r.id
+       GROUP BY a.id, u.username, r.topic_id
+       ORDER BY MAX(ar.created_at) DESC
+       LIMIT 100`
     ),
   ]);
 
@@ -238,6 +272,60 @@ export default async function AdminPage() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      <section className="audit-section">
+        <h2 className="section-title">
+          <IconShield /> 图片举报
+          {reportsRes.rows.length > 0 ? <span className="section-count"> {reportsRes.rows.length}</span> : null}
+        </h2>
+        {reportsRes.rows.length === 0 ? (
+          <div className="empty">暂无图片举报。</div>
+        ) : (
+          <div style={{ marginTop: 16 }}>
+            {reportsRes.rows.map((rep) => {
+              const imgUrl = attachmentUrl(rep.storage_key);
+              const link =
+                rep.owner_type === 'topic' && rep.owner_id
+                  ? `/t/${rep.owner_id}`
+                  : rep.owner_type === 'reply' && rep.reply_topic_id && rep.owner_id
+                    ? `/t/${rep.reply_topic_id}#reply-${rep.owner_id}`
+                    : null;
+              return (
+                <div key={rep.attachment_id} className="pending-item report-item">
+                  <a
+                    className="report-thumb-link"
+                    href={imgUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="点开查看原图"
+                  >
+                    <img src={imgUrl} alt="被举报图片" className="admin-report-thumb" loading="lazy" />
+                  </a>
+                  <div className="report-body">
+                    <div className="admin-meta">
+                      <span className="badge badge-danger">被举报 {rep.report_count}</span>
+                      <span>上传者 {rep.uploader_name}</span>
+                      <span>·</span>
+                      <span className="mono">{formatTime(rep.last_reported_at)}</span>
+                      {link && (
+                        <>
+                          <span>·</span>
+                          <Link href={link}>查看所在内容</Link>
+                        </>
+                      )}
+                    </div>
+                    <div className="report-reasons">举报原因：{rep.reasons}</div>
+                    <div className="admin-meta">举报人：{rep.reporters}</div>
+                    <div style={{ marginTop: 8 }}>
+                      <AdminReportActions attachmentId={Number(rep.attachment_id)} uploaderName={rep.uploader_name} />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

@@ -11,6 +11,7 @@ import { verifyCapRequest } from '@/lib/cap';
 import { createReplyNotifications } from '@/lib/notifications';
 import { notify } from '@/lib/notify';
 import { validateId, validateUsername, validateBody, checkBotSignals } from '@/lib/validate';
+import { parseAttachmentIds, bindNewAttachments } from '@/lib/uploads';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -50,12 +51,17 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const body = validateBody(data.body, 5000, '回复内容');
   if (!body.ok) return fail(400, body.error);
 
+  const att = parseAttachmentIds(data.attachmentIds);
+  if (!att.ok) return fail(400, att.error);
+  if (att.ids.length > 0 && !user) return fail(403, '登录后才能上传图片');
+
   let parentId: number | null = null;
   if (data.parentId !== undefined && data.parentId !== null && data.parentId !== '') {
     const parsedParent = validateId(String(data.parentId));
     if (!parsedParent) return fail(400, '目标楼层不存在');
     parentId = parsedParent;
   }
+  if (parentId !== null && att.ids.length > 0) return fail(400, '楼中楼回复暂不支持图片');
 
   let replyToAuthor: string | null = null;
   if (parentId && typeof data.replyToAuthor === 'string') {
@@ -121,6 +127,19 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
        RETURNING id, created_at`,
       [topicId, parentId, replyToAuthor, body.value, username.value, hashToken(editToken), pending, ip, user?.id ?? null]
     );
+
+    if (att.ids.length > 0 && user) {
+      const bindErr = await bindNewAttachments(client, {
+        userId: user.id,
+        ownerType: 'reply',
+        ownerId: Number(r.rows[0].id),
+        ids: att.ids,
+      });
+      if (bindErr) {
+        await client.query('ROLLBACK');
+        return fail(400, bindErr);
+      }
+    }
 
     let replyCount = t.rows[0].reply_count;
     if (!pending) {

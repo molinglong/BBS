@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 
 export type NotificationItem = {
   id: number;
-  kind: 'reply' | 'follow' | 'like';
+  kind: 'reply' | 'follow' | 'like' | 'friend_request' | 'friend_accept';
   likeTarget?: 'topic' | 'reply';
   unread: boolean;
   actorName: string;
@@ -62,6 +62,30 @@ export default function NotificationList({ items }: { items: NotificationItem[] 
     setBusy(false);
   }
 
+  async function onFriendAction(item: NotificationItem, action: 'accept' | 'ignore') {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/friends/${encodeURIComponent(item.actorName)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setError(data.error || '操作失败，请稍后再试');
+        return;
+      }
+      await markRead({ id: item.id });
+      router.refresh();
+    } catch {
+      setError('网络错误，请重试');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div>
       {hasUnread && (
@@ -78,7 +102,15 @@ export default function NotificationList({ items }: { items: NotificationItem[] 
             <span className="notify-dot" aria-hidden="true" />
             <div className="notify-main">
               <div className="notify-line">
-                {n.kind === 'follow' ? (
+                {n.kind === 'friend_request' ? (
+                  <>
+                    <strong>{n.actorName}</strong> 请求加你为好友
+                  </>
+                ) : n.kind === 'friend_accept' ? (
+                  <>
+                    <strong>{n.actorName}</strong> 和你成为了好友
+                  </>
+                ) : n.kind === 'follow' ? (
                   <>
                     <strong>{n.actorName}</strong> 关注了你
                   </>
@@ -113,15 +145,36 @@ export default function NotificationList({ items }: { items: NotificationItem[] 
               </div>
             </div>
             <div className="notify-actions">
-              {n.href && (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-small"
-                  disabled={busy}
-                  onClick={() => void onClickItem(n)}
-                >
-                  查看
-                </button>
+              {n.kind === 'friend_request' && n.unread ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-small"
+                    disabled={busy}
+                    onClick={() => void onFriendAction(n, 'accept')}
+                  >
+                    同意
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    disabled={busy}
+                    onClick={() => void onFriendAction(n, 'ignore')}
+                  >
+                    忽略
+                  </button>
+                </>
+              ) : (
+                n.href && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    disabled={busy}
+                    onClick={() => void onClickItem(n)}
+                  >
+                    查看
+                  </button>
+                )
               )}
             </div>
           </li>

@@ -39,8 +39,8 @@ export default async function AccountSettingsPage() {
        LIMIT 20`,
       [user.id]
     ),
-    pool.query<{ follow_list_visibility: string }>(
-      'SELECT follow_list_visibility FROM users WHERE id = $1',
+    pool.query<{ follow_list_visibility: string; dm_visibility: string }>(
+      'SELECT follow_list_visibility, dm_visibility FROM users WHERE id = $1',
       [user.id]
     ),
   ]);
@@ -52,6 +52,7 @@ export default async function AccountSettingsPage() {
     lastSeen: formatTime(row.last_seen),
   }));
   const followVisibility = privRes.rows[0]?.follow_list_visibility ?? 'public';
+  const dmVisibility = privRes.rows[0]?.dm_visibility ?? 'all';
 
   return (
     <>
@@ -81,7 +82,7 @@ export default async function AccountSettingsPage() {
       <section className="audit-section">
         <h2 className="section-title">隐私</h2>
         <div style={{ marginTop: 14 }}>
-          <PrivacyForm initialVisibility={followVisibility} />
+          <PrivacyForm initialVisibility={followVisibility} initialDmVisibility={dmVisibility} />
         </div>
       </section>
 

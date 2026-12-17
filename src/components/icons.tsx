@@ -232,3 +232,39 @@ export function IconLike(props: IconProps) {
     </Svg>
   );
 }
+
+export function IconMessage(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 5h16v11h-7l-4 3v-3H4V5z" />
+      <path d="M8 9h8M8 12h5" />
+    </Svg>
+  );
+}
+
+export function IconSend(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 12l16-8-5 16-4-6-7-2z" />
+      <path d="M11 14l8-9" />
+    </Svg>
+  );
+}
+
+export function IconImage(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3" y="4" width="18" height="16" />
+      <circle cx="8.5" cy="9.5" r="1.4" />
+      <path d="M21 15.5l-5-5L5.5 20" />
+    </Svg>
+  );
+}
+
+export function IconX(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M6 6l12 12M18 6L6 18" />
+    </Svg>
+  );
+}

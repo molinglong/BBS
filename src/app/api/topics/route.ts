@@ -10,6 +10,7 @@ import { isReadOnly } from '@/lib/settings';
 import { verifyCapRequest } from '@/lib/cap';
 import { notify } from '@/lib/notify';
 import { validateId, validateUsername, validateTitle, validateBody, checkBotSignals } from '@/lib/validate';
+import { parseAttachmentIds, bindNewAttachments } from '@/lib/uploads';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -51,6 +52,10 @@ export async function POST(req: NextRequest) {
   const body = validateBody(data.body, 10000, '内容');
   if (!body.ok) return fail(400, body.error);
 
+  const att = parseAttachmentIds(data.attachmentIds);
+  if (!att.ok) return fail(400, att.error);
+  if (att.ids.length > 0 && !user) return fail(403, '登录后才能上传图片');
+
   try {
     if (!(await verifyCapRequest(req, data.capToken))) return fail(400, '人机验证失败，请刷新页面后重试');
   } catch (e) {
@@ -67,13 +72,38 @@ export async function POST(req: NextRequest) {
     if (cat.rowCount === 0) return fail(400, '板块不存在');
 
     const editToken = generateEditToken();
-    const r = await pool.query<{ id: string }>(
-      `INSERT INTO topics (category_id, title, body, author_name, edit_token_hash, is_pending, author_ip, user_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id`,
-      [categoryId, title.value, body.value, username.value, hashToken(editToken), pending, ip, user?.id ?? null]
-    );
-    const newId = Number(r.rows[0].id);
+    const client = await pool.connect();
+    let newId = 0;
+    try {
+      await client.query('BEGIN');
+      const r = await client.query<{ id: string }>(
+        `INSERT INTO topics (category_id, title, body, author_name, edit_token_hash, is_pending, author_ip, user_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id`,
+        [categoryId, title.value, body.value, username.value, hashToken(editToken), pending, ip, user?.id ?? null]
+      );
+      newId = Number(r.rows[0].id);
+      if (att.ids.length > 0 && user) {
+        const bindErr = await bindNewAttachments(client, {
+          userId: user.id,
+          ownerType: 'topic',
+          ownerId: newId,
+          ids: att.ids,
+        });
+        if (bindErr) {
+          await client.query('ROLLBACK');
+          return fail(400, bindErr);
+        }
+      }
+      await client.query('COMMIT');
+    } catch (e) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {}
+      throw e;
+    } finally {
+      client.release();
+    }
     if (pending) {
       void notify(`[luntan] 新帖待审核 #${newId}：《${title.value}》（作者 ${username.value}）`);
     }

@@ -15,6 +15,7 @@ import {
   tokensMatch,
 } from '@/lib/auth';
 import { validateId, validateTitle, validateBody } from '@/lib/validate';
+import { parseAttachmentIds, reconcileAttachments, deleteImageFile } from '@/lib/uploads';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -104,10 +105,48 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (!body.ok) return fail(400, body.error);
 
     const pending = await hasSensitiveText(`${title.value}\n${body.value}`);
-    await pool.query(
-      'UPDATE topics SET title = $2, body = $3, is_pending = $4, updated_at = now() WHERE id = $1 AND is_deleted = false',
-      [topicId, title.value, body.value, pending]
-    );
+
+    const wantsAtt = data.attachmentIds !== undefined;
+    if (wantsAtt && !isOwner) return fail(403, '登录后才能管理图片附件');
+    const att = parseAttachmentIds(data.attachmentIds);
+    if (!att.ok) return fail(400, att.error);
+
+    if (wantsAtt) {
+      const client = await pool.connect();
+      let removedKeys: string[] = [];
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          'UPDATE topics SET title = $2, body = $3, is_pending = $4, updated_at = now() WHERE id = $1 AND is_deleted = false',
+          [topicId, title.value, body.value, pending]
+        );
+        const rec = await reconcileAttachments(client, {
+          userId: user?.id ?? null,
+          ownerType: 'topic',
+          ownerId: topicId,
+          ids: att.ids,
+        });
+        if (rec.error) {
+          await client.query('ROLLBACK');
+          return fail(400, rec.error);
+        }
+        removedKeys = rec.removedKeys;
+        await client.query('COMMIT');
+      } catch (e) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {}
+        throw e;
+      } finally {
+        client.release();
+      }
+      await Promise.all(removedKeys.map((k) => deleteImageFile(k)));
+    } else {
+      await pool.query(
+        'UPDATE topics SET title = $2, body = $3, is_pending = $4, updated_at = now() WHERE id = $1 AND is_deleted = false',
+        [topicId, title.value, body.value, pending]
+      );
+    }
     if (pending) void notify(`[luntan] 帖子编辑后待审核 #${topicId}：《${title.value}》`);
     return ok({ pending });
   } catch (e) {

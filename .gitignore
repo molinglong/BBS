@@ -6,5 +6,6 @@ out/
 logs/
 backups/
 backups-offsite/
+/uploads/
 *.log
 next-env.d.ts

@@ -5,6 +5,13 @@ import { useRouter } from 'next/navigation';
 import CapModal, { type CapModalHandle } from '@/components/CapModal';
 import { IconPlus } from '@/components/icons';
 import AuthorAvatar from '@/components/AuthorAvatar';
+import ImageUploader, {
+  imageFilesFromClipboard,
+  imageFilesFromDrop,
+  type ImageUploaderHandle,
+} from '@/components/ImageUploader';
+import { MAX_ATTACHMENTS, type AttachmentView } from '@/lib/attachmentTypes';
+import EmojiPicker, { insertEmojiAtCursor } from '@/components/EmojiPicker';
 
 type Category = { id: number; name: string };
 
@@ -23,8 +30,13 @@ export default function NewTopicForm({
   const [hp, setHp] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [attachments, setAttachments] = useState<AttachmentView[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const startedAt = useRef(0);
   const capRef = useRef<CapModalHandle | null>(null);
+  const uploaderRef = useRef<ImageUploaderHandle | null>(null);
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const isUser = !!currentUsername;
 
   useEffect(() => {
@@ -37,6 +49,10 @@ export default function NewTopicForm({
     e.preventDefault();
     if (submitting) return;
     setError('');
+    if (uploading) {
+      setError('图片还在上传中，请稍候再发布');
+      return;
+    }
     setSubmitting(true);
     try {
       const capToken = await capRef.current?.ask();
@@ -52,6 +68,7 @@ export default function NewTopicForm({
           hp,
           elapsedMs: Date.now() - startedAt.current,
           capToken,
+          ...(isUser ? { attachmentIds: attachments.map((a) => a.id) } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -73,7 +90,39 @@ export default function NewTopicForm({
   }
 
   return (
-    <form className="form-grid" onSubmit={onSubmit}>
+    <form
+      className={`form-grid${isUser && dragOver ? ' is-dragover' : ''}`}
+      onSubmit={onSubmit}
+      onDragOver={
+        isUser
+          ? (e) => {
+              if (e.dataTransfer?.types?.includes('Files')) {
+                e.preventDefault();
+                setDragOver(true);
+              }
+            }
+          : undefined
+      }
+      onDragLeave={
+        isUser
+          ? (e) => {
+              const rt = e.relatedTarget as Node | null;
+              if (!rt || !e.currentTarget.contains(rt)) setDragOver(false);
+            }
+          : undefined
+      }
+      onDrop={
+        isUser
+          ? (e) => {
+              if (!e.dataTransfer?.files?.length) return;
+              e.preventDefault();
+              setDragOver(false);
+              const files = imageFilesFromDrop(e);
+              if (files.length > 0) uploaderRef.current?.addFiles(files);
+            }
+          : undefined
+      }
+    >
       <div className="form-row">
         <label htmlFor="nt-category">板块</label>
         <div className="form-control-narrow">
@@ -137,15 +186,47 @@ export default function NewTopicForm({
         <div>
           <textarea
             id="nt-body"
+            ref={bodyRef}
             value={body}
             onChange={(e) => setBody(e.target.value)}
+            onPaste={
+              isUser
+                ? (e) => {
+                    const files = imageFilesFromClipboard(e);
+                    if (files.length > 0) {
+                      e.preventDefault();
+                      uploaderRef.current?.addFiles(files);
+                    }
+                  }
+                : undefined
+            }
             maxLength={10000}
             rows={10}
             placeholder="写点什么……（最多 10000 字）"
             required
           />
+          <div className="composer-tools">
+            <EmojiPicker
+              placement="down"
+              onPick={(emoji) => insertEmojiAtCursor(bodyRef.current, emoji, body, setBody)}
+            />
+          </div>
         </div>
       </div>
+
+      {isUser && (
+        <div className="form-row">
+          <span className="form-label">图片</span>
+          <div>
+            <ImageUploader
+              ref={uploaderRef}
+              max={MAX_ATTACHMENTS}
+              onChange={setAttachments}
+              onBusyChange={setUploading}
+            />
+          </div>
+        </div>
+      )}
 
       <div className="hp-field" aria-hidden="true">
         <label htmlFor="nt-hp">网站</label>

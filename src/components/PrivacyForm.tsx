@@ -9,9 +9,23 @@ const OPTIONS = [
   { value: 'private', label: '仅自己可见' },
 ];
 
-export default function PrivacyForm({ initialVisibility }: { initialVisibility: string }) {
+const DM_OPTIONS = [
+  { value: 'all', label: '所有人' },
+  { value: 'friends', label: '仅好友' },
+  { value: 'following', label: '我关注的人' },
+  { value: 'none', label: '无人' },
+];
+
+export default function PrivacyForm({
+  initialVisibility,
+  initialDmVisibility = 'all',
+}: {
+  initialVisibility: string;
+  initialDmVisibility?: string;
+}) {
   const router = useRouter();
   const [value, setValue] = useState(initialVisibility);
+  const [dmValue, setDmValue] = useState(initialDmVisibility);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
@@ -26,7 +40,7 @@ export default function PrivacyForm({ initialVisibility }: { initialVisibility: 
       const res = await fetch('/api/auth/privacy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ followListVisibility: value }),
+        body: JSON.stringify({ followListVisibility: value, dmVisibility: dmValue }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -64,6 +78,27 @@ export default function PrivacyForm({ initialVisibility }: { initialVisibility: 
       <div className="form-row">
         <div />
         <p className="hint">控制谁能看到你主页上的关注数、粉丝数，以及关注/粉丝名单。</p>
+      </div>
+      <div className="form-row">
+        <label htmlFor="privacy-dm">谁可以给我发私信</label>
+        <div className="form-control-narrow">
+          <select
+            id="privacy-dm"
+            className="privacy-select"
+            value={dmValue}
+            onChange={(e) => setDmValue(e.target.value)}
+          >
+            {DM_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="form-row">
+        <div />
+        <p className="hint">设为「仅好友」后只有互相关注的好友能给你发私信；「我关注的人」指你关注的人可以发。无论哪种设置，非好友都只能先发 1 条打招呼，你回复后才会解锁继续聊。</p>
       </div>
       {error && (
         <div className="form-row">
