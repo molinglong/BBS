@@ -166,6 +166,14 @@ backups/ logs/       运行时产物（不入库）
 - **关注动态（2026-12-17）**：登录后首页「全部/综合/技术/反馈」板块栏末尾多一个「关注」标签（带关注帖子数，`/?feed=following`），只列我关注的人发的**帖子**（不含回复、不含待审/已删），20/页，翻页与排序（`sort=active|new|replies|views`，默认最新发布）都保留 `feed=following`；游客看不到该标签，直接访问该参数显示登录提示；空态「你关注的人还没有发帖」；实现 `src/app/page.tsx`、`TopicList.tsx`（`emptyText` 可选）、`SortTabs.tsx`（新增 `params` 透传）
 - **点赞（2026-12-17，迁移 `010_likes.sql`）**：`likes(user_id, target_type 'topic'|'reply', target_id, created_at)` 联合主键（一人一票）+ `(target_type, target_id)` 索引；仅登录用户可赞（游客点图标跳 `/login`），主贴（1楼）与主回复楼层可赞，楼中楼暂不支持；`POST /api/likes` `{targetType, targetId}` 切换赞/取消赞（`INSERT ... ON CONFLICT DO NOTHING RETURNING` 判定已存在则删除），限流 `like:<uid>` 30 次/分钟，只能赞存在且非删除/待审的内容（404），允许赞自己但不给自赞发通知；被赞时写入 `notifications.type='like'`（帖子赞 `reply_id NULL`、回复赞带 `reply_id`，同一 actor 对同一目标只生成一条，取消赞不撤回）；帖子页服务端聚合本页主贴+回复的赞数与当前用户已赞状态，`LikeButton.tsx` 乐观更新失败回滚；图标 `IconLike`，样式 `.like-btn`（未赞灰线框、已赞黑底反色）
 
+## 收藏 / @提及 / 草稿（2026-12-17，迁移 `016_topic_bookmarks.sql`）
+
+- **收藏帖子**：帖子页操作区「收藏/已收藏」按钮（`BookmarkButton`，未登录跳登录）；`POST|DELETE /api/topics/[id]/bookmark`（需登录、同源、发布态帖子、幂等、限流 `bookmark:<uid>` 120/min）；`/account/bookmarks` 私有列表（20/页，自动过滤已删/待审，行内「取消收藏」）；入口 /account 头部「我的收藏」
+- **@提及**：`src/lib/mentions.ts` 提取 `@候选词`（前一个字符是字母/数字/`._-` 时视作邮箱不生效；精确匹配已注册用户名才通知；单条最多 5 人；排除自己；编辑不重复提醒）；`RichText.tsx` 把正文里的合法 `@词` 渲染为链接 `/u/<name>`（未注册词也会链接，点开 404；帖子主楼/主回复/楼中楼生效）；通知 `type='mention'`（发帖、回复/楼中楼、编辑新增、管理员通过待审时触发；游客正文只渲染链接不发通知；已收到回复通知的人不重复发 mention）；通知中心显示「在《帖名》中提到了你」
+- **草稿自动保存**：`src/lib/useDraft.ts`（localStorage，400ms 防抖，7 天过期，版本校验/损坏自动清除，空草稿不保存）；发帖 `luntan:draft:topic`（板块+标题+正文）、回复 `reply:<topicId>`、楼中楼 `sub:<replyId>`；恢复时顶部显示「已恢复上次未发布的草稿 · 清除草稿」，提交成功（含进待审）清空；不存图片附件
+- **管理端加固/防刷（并行会话同期，迁移 `015_admin_hardening.sql`）**：可选管理 TOTP 二次验证（`ADMIN_TOTP_SECRET` Base32，`scripts/admin-totp.mjs` 生成/取码，留空仍单因素；一次性码表 `admin_totp_used`）；管理员会话绑定 UA 哈希 + `last_seen_at`；注册/改密弱口令校验；内容防刷（`dupCheck.ts`，同身份 10 分钟内重复正文拒绝 409）
+- **验证**：本地 43 项 API E2E（收藏+提及）、13 项无头 Edge CDP（草稿）、smoke 302/302；VPS 部署迁移 015/016 应用、prod-smoke 38/38
+
 ## 图片附件（2026-12-17，迁移 `012_attachments.sql`；首期仅图片，视频后续）
 
 - **权限**：仅注册用户可上传（游客可看图和视频，`/new` 与回复表单对游客不显示上传控件）；发帖/回复接口若带了非空 `attachmentIds` 但未登录返回 403；楼中楼回复暂不支持图片（400）。
