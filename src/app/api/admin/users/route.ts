@@ -35,7 +35,9 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'reset') {
-      const password = validatePassword(data.password);
+      const uq = await pool.query<{ username: string }>('SELECT username FROM users WHERE id = $1', [userId]);
+      if (uq.rowCount === 0) return fail(404, '用户不存在');
+      const password = validatePassword(data.password, { username: uq.rows[0].username });
       if (!password.ok) return fail(400, password.error);
       const passwordHash = await hashPassword(password.value);
       const r = await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [userId, passwordHash]);

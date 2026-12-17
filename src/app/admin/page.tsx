@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { getPool } from '@/db';
 import { ADMIN_COOKIE } from '@/lib/auth';
 import { isAdminSession } from '@/lib/adminSession';
@@ -99,7 +99,8 @@ type ReportRow = {
 
 export default async function AdminPage() {
   const cookieStore = await cookies();
-  if (!(await isAdminSession(cookieStore.get(ADMIN_COOKIE)?.value))) {
+  const hdr = await headers();
+  if (!(await isAdminSession(cookieStore.get(ADMIN_COOKIE)?.value, hdr.get('user-agent') ?? ''))) {
     return (
       <>
         <div className="page-head">

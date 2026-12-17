@@ -12,6 +12,8 @@ import ImageUploader, {
 } from '@/components/ImageUploader';
 import { MAX_ATTACHMENTS, type AttachmentView } from '@/lib/attachmentTypes';
 import EmojiPicker, { insertEmojiAtCursor } from '@/components/EmojiPicker';
+import DraftNote from '@/components/DraftNote';
+import { isStringDraft, useDraft } from '@/lib/useDraft';
 
 const REPLIES_PER_PAGE = 20;
 
@@ -24,7 +26,10 @@ export default function ReplyForm({
 }) {
   const router = useRouter();
   const [username, setUsername] = useState('');
-  const [body, setBody] = useState('');
+  const [body, setDraft, { restored: draftRestored, clear: clearDraft }] = useDraft('reply:' + topicId, '', {
+    validate: isStringDraft,
+    isBlank: (s) => !s.trim(),
+  });
   const [hp, setHp] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -78,7 +83,7 @@ export default function ReplyForm({
         localStorage.setItem('luntan:username', username.trim());
         localStorage.setItem(`luntan:edit:reply:${data.id}`, data.editToken);
       }
-      setBody('');
+      clearDraft();
       uploaderRef.current?.clear();
       setAttachments([]);
       if (data.pending) {
@@ -152,12 +157,13 @@ export default function ReplyForm({
             />
           </div>
         )}
+        {draftRestored && <DraftNote onClear={clearDraft} />}
         <div className="reply-composer">
           <textarea
             id="rf-body"
             ref={bodyRef}
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => setDraft(e.target.value)}
             onPaste={
               isUser
                 ? (e) => {
@@ -185,7 +191,7 @@ export default function ReplyForm({
             <span className="reply-composer-tools">
               <EmojiPicker
                 placement="up"
-                onPick={(emoji) => insertEmojiAtCursor(bodyRef.current, emoji, body, setBody)}
+                onPick={(emoji) => insertEmojiAtCursor(bodyRef.current, emoji, body, setDraft)}
               />
               <span className="reply-composer-hint mono">Ctrl+Enter 发送</span>
             </span>

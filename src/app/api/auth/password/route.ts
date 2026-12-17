@@ -1,9 +1,16 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getPool } from '@/db';
-import { ok, fail, readJson, sameOrigin } from '@/lib/http';
+import { fail, readJson, sameOrigin, clientIp } from '@/lib/http';
 import { dbRateLimit } from '@/lib/dbLimit';
-import { hashToken } from '@/lib/auth';
-import { USER_COOKIE, hashPassword, userFromRequest, verifyPassword } from '@/lib/userAuth';
+import {
+  USER_COOKIE,
+  USER_SESSION_SECONDS,
+  createUserSession,
+  hashPassword,
+  isSecureRequest,
+  userFromRequest,
+  verifyPassword,
+} from '@/lib/userAuth';
 import { validatePassword } from '@/lib/validate';
 
 export const runtime = 'nodejs';
@@ -19,7 +26,7 @@ export async function POST(req: NextRequest) {
   if (!data) return fail(400, '请求格式错误');
 
   const oldPassword = typeof data.oldPassword === 'string' ? data.oldPassword : '';
-  const newPassword = validatePassword(data.newPassword);
+  const newPassword = validatePassword(data.newPassword, { username: user.username });
   if (!newPassword.ok) return fail(400, newPassword.error);
   if (!oldPassword) return fail(400, '请输入当前密码');
 
@@ -38,13 +45,21 @@ export async function POST(req: NextRequest) {
     const newHash = await hashPassword(newPassword.value);
     await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, newHash]);
 
-    // 保留当前会话，其余会话全部失效
-    const token = req.cookies.get(USER_COOKIE)?.value ?? '';
-    await pool.query('DELETE FROM user_sessions WHERE user_id = $1 AND token_hash <> $2', [
-      user.id,
-      hashToken(token),
-    ]);
-    return ok();
+    // 吊销全部旧会话（含当前），再为当前设备签发新 token（防会话固定/旧 token 继续有效）
+    await pool.query('DELETE FROM user_sessions WHERE user_id = $1', [user.id]);
+    const token = await createUserSession(user.id, {
+      ip: clientIp(req),
+      ua: req.headers.get('user-agent') ?? '',
+    });
+    const res = NextResponse.json({ ok: true });
+    res.cookies.set(USER_COOKIE, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isSecureRequest(req.headers),
+      path: '/',
+      maxAge: USER_SESSION_SECONDS,
+    });
+    return res;
   } catch (e) {
     console.error('[api/auth/password]', e);
     return fail(500, '服务器出错了，请稍后再试');

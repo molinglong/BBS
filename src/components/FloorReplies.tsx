@@ -10,6 +10,9 @@ import AuthorAvatar from '@/components/AuthorAvatar';
 import ReplyActions from '@/components/ReplyActions';
 import LikeButton from '@/components/LikeButton';
 import EmojiPicker, { insertEmojiAtCursor } from '@/components/EmojiPicker';
+import DraftNote from '@/components/DraftNote';
+import RichText from '@/components/RichText';
+import { isStringDraft, useDraft } from '@/lib/useDraft';
 import type { AttachmentView } from '@/lib/attachmentTypes';
 
 export type SubReplyItem = {
@@ -60,7 +63,10 @@ export default function FloorReplies(props: Props) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [replyToAuthor, setReplyToAuthor] = useState<string | null>(null);
   const [username, setUsername] = useState('');
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft, { restored: draftRestored, clear: clearSubDraft }] = useDraft(`sub:${props.replyId}`, '', {
+    validate: isStringDraft,
+    isBlank: (s) => !s.trim(),
+  });
   const [hp, setHp] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -154,7 +160,7 @@ export default function FloorReplies(props: Props) {
         localStorage.setItem('luntan:username', username.trim());
         localStorage.setItem(`luntan:edit:reply:${data.id}`, data.editToken);
       }
-      setDraft('');
+      clearSubDraft();
 
       if (data.pending) {
         setNotice('回复含敏感词，已提交管理员审核，通过后显示。');
@@ -324,7 +330,9 @@ export default function FloorReplies(props: Props) {
                         )}
                         {isOp && <span className="badge badge-op sub-op-badge">楼主</span>}
                         {c.replyToAuthor && <span className="sub-reply-to">回复 @{c.replyToAuthor}</span>}
-                        <span className="sub-body-text">：{c.body}</span>
+                        <span className="sub-body-text">
+                          ：<RichText text={c.body} />
+                        </span>
                       </div>
                       <div className="sub-meta">
                         <span className="mono">{formatTime(c.createdAt)}</span>
@@ -426,6 +434,7 @@ export default function FloorReplies(props: Props) {
 
           {editorOpen && (
             <form className="sub-editor" onSubmit={onFormSubmit}>
+              {draftRestored && <DraftNote onClear={clearSubDraft} />}
               <div className="sub-editor-row">
                 {isUser ? (
                   <span className="auth-identity sub-user-input">

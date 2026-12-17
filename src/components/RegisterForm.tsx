@@ -85,6 +85,7 @@ export default function RegisterForm() {
             onChange={(e) => setPassword(e.target.value)}
             minLength={8}
             maxLength={128}
+            placeholder="至少 8 位，不能用常见或纯数字密码"
             autoComplete="new-password"
             required
           />

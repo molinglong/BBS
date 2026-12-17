@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   const data = await readJson(req).catch(() => null);
   const all = !!data && data.all === true;
   try {
-    const wasAdmin = await isAdminSession(token);
+    const wasAdmin = await isAdminSession(token, req.headers.get('user-agent') ?? '');
     if (all) await destroyAllAdminSessions();
     else await destroyAdminSession(token);
     if (wasAdmin) await logAdminAudit(all ? 'logout_all' : 'logout', 'admin', null, clientIp(req));

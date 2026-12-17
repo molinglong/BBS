@@ -12,6 +12,8 @@ import ImageUploader, {
 } from '@/components/ImageUploader';
 import { MAX_ATTACHMENTS, type AttachmentView } from '@/lib/attachmentTypes';
 import EmojiPicker, { insertEmojiAtCursor } from '@/components/EmojiPicker';
+import DraftNote from '@/components/DraftNote';
+import { isRecord, useDraft } from '@/lib/useDraft';
 
 type Category = { id: number; name: string };
 
@@ -24,9 +26,21 @@ export default function NewTopicForm({
 }) {
   const router = useRouter();
   const [username, setUsername] = useState('');
-  const [categoryId, setCategoryId] = useState<number>(categories[0]?.id ?? 0);
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
+  const defaultCategoryId = categories[0]?.id ?? 0;
+  type TopicDraft = { categoryId: number; title: string; body: string };
+  const [draft, setDraft, { restored: draftRestored, clear: clearDraftState }] = useDraft<TopicDraft>(
+    'topic',
+    { categoryId: defaultCategoryId, title: '', body: '' },
+    {
+      validate: (d): d is TopicDraft =>
+        isRecord(d) &&
+        typeof d.categoryId === 'number' &&
+        typeof d.title === 'string' &&
+        typeof d.body === 'string',
+      isBlank: (d) => !d.title.trim() && !d.body.trim() && d.categoryId === defaultCategoryId,
+    }
+  );
+  const { categoryId, title, body } = draft;
   const [hp, setHp] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -80,6 +94,7 @@ export default function NewTopicForm({
         localStorage.setItem('luntan:username', username.trim());
         localStorage.setItem(`luntan:edit:topic:${data.id}`, data.editToken);
       }
+      clearDraftState();
       router.push(`/t/${data.id}`);
       router.refresh();
     } catch {
@@ -123,13 +138,19 @@ export default function NewTopicForm({
           : undefined
       }
     >
+      {draftRestored && (
+        <div className="form-row">
+          <div />
+          <DraftNote onClear={clearDraftState} />
+        </div>
+      )}
       <div className="form-row">
         <label htmlFor="nt-category">板块</label>
         <div className="form-control-narrow">
           <select
             id="nt-category"
             value={categoryId}
-            onChange={(e) => setCategoryId(Number(e.target.value))}
+            onChange={(e) => setDraft((d) => ({ ...d, categoryId: Number(e.target.value) }))}
           >
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -173,7 +194,7 @@ export default function NewTopicForm({
             id="nt-title"
             type="text"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
             maxLength={80}
             placeholder="2-80 个字"
             required
@@ -188,7 +209,7 @@ export default function NewTopicForm({
             id="nt-body"
             ref={bodyRef}
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))}
             onPaste={
               isUser
                 ? (e) => {
@@ -208,7 +229,11 @@ export default function NewTopicForm({
           <div className="composer-tools">
             <EmojiPicker
               placement="down"
-              onPick={(emoji) => insertEmojiAtCursor(bodyRef.current, emoji, body, setBody)}
+              onPick={(emoji) =>
+                insertEmojiAtCursor(bodyRef.current, emoji, body, (next) =>
+                  setDraft((d) => ({ ...d, body: next }))
+                )
+              }
             />
           </div>
         </div>

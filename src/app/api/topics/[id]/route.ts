@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
-import { userFromRequest } from '@/lib/userAuth';
+import { USER_COOKIE, isBannedSession, userFromRequest } from '@/lib/userAuth';
 import { dbRateLimit } from '@/lib/dbLimit';
 import { logAdminAudit } from '@/lib/audit';
 import { hasSensitiveText } from '@/lib/lexicon';
@@ -16,6 +16,7 @@ import {
 } from '@/lib/auth';
 import { validateId, validateTitle, validateBody } from '@/lib/validate';
 import { parseAttachmentIds, reconcileAttachments, deleteImageFile } from '@/lib/uploads';
+import { createMentionNotifications } from '@/lib/mentions';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,6 +37,7 @@ type TopicAuthRow = {
   created_at: Date;
   is_deleted: boolean;
   user_id: string | null;
+  author_name: string;
 };
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -50,13 +52,31 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
   const ip = clientIp(req);
   const action = typeof data.action === 'string' ? data.action : null;
-  const isAdmin = await isAdminSession(req.cookies.get(ADMIN_COOKIE)?.value);
+  const isAdmin = await isAdminSession(req.cookies.get(ADMIN_COOKIE)?.value, req.headers.get('user-agent') ?? '');
   const pool = getPool();
 
   if (isAdmin && action && action in ADMIN_ACTIONS) {
     try {
-      const r = await pool.query(ADMIN_ACTIONS[action], [topicId]);
-      if (r.rowCount === 0) return fail(404, '帖子不存在');
+      if (action === 'approve') {
+        const t = await pool.query<{ body: string; author_name: string; user_id: string | null }>(
+          'SELECT body, author_name, user_id FROM topics WHERE id = $1',
+          [topicId]
+        );
+        if (t.rowCount === 0) return fail(404, '帖子不存在');
+        const r = await pool.query(ADMIN_ACTIONS[action], [topicId]);
+        if (r.rowCount === 0) return fail(404, '帖子不存在');
+        const tr = t.rows[0];
+        await createMentionNotifications(pool, {
+          topicId,
+          replyId: null,
+          actorUserId: tr.user_id === null ? null : Number(tr.user_id),
+          actorName: tr.author_name,
+          body: tr.body,
+        });
+      } else {
+        const r = await pool.query(ADMIN_ACTIONS[action], [topicId]);
+        if (r.rowCount === 0) return fail(404, '帖子不存在');
+      }
       await logAdminAudit(action, 'topic', topicId, ip);
       return ok();
     } catch (e) {
@@ -66,6 +86,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
 
   const user = await userFromRequest(req);
+  if (!user && (await isBannedSession(req.cookies.get(USER_COOKIE)?.value))) {
+    return fail(403, '该账号已被禁用');
+  }
   const editToken = typeof data.editToken === 'string' ? data.editToken : '';
   if (!user && !editToken) return fail(403, '没有权限');
 
@@ -76,7 +99,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
 
     const r = await pool.query<TopicAuthRow>(
-      'SELECT id, edit_token_hash, created_at, is_deleted, user_id FROM topics WHERE id = $1',
+      'SELECT id, edit_token_hash, created_at, is_deleted, user_id, author_name FROM topics WHERE id = $1',
       [topicId]
     );
     if (r.rowCount === 0 || r.rows[0].is_deleted) return fail(404, '帖子不存在');
@@ -146,6 +169,15 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         'UPDATE topics SET title = $2, body = $3, is_pending = $4, updated_at = now() WHERE id = $1 AND is_deleted = false',
         [topicId, title.value, body.value, pending]
       );
+    }
+    if (!pending) {
+      await createMentionNotifications(pool, {
+        topicId,
+        replyId: null,
+        actorUserId: row.user_id === null ? null : Number(row.user_id),
+        actorName: row.author_name,
+        body: body.value,
+      });
     }
     if (pending) void notify(`[luntan] 帖子编辑后待审核 #${topicId}：《${title.value}》`);
     return ok({ pending });

@@ -19,6 +19,46 @@ const SENS_REPLY = `敏感回复 0000-qq.cn ${RUN}`;
 console.log(`SMOKE_MARKER=${RUN}`);
 console.log(`SMOKE_CLEANUP_SQL=DELETE FROM topics WHERE title = '${TITLE}'; DELETE FROM replies WHERE body LIKE '%${RUN}%';`);
 
+
+// TOTP helpers (mirror src/lib/totp.ts) — only used when ADMIN_TOTP_SECRET is configured
+const TOTP_B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function totpDecode(input) {
+  const clean = input.toUpperCase().replace(/[\s-]/g, '').replace(/=+$/, '');
+  let bits = 0, value = 0; const out = [];
+  for (const ch of clean) {
+    value = (value << 5) | TOTP_B32.indexOf(ch); bits += 5;
+    if (bits >= 8) { out.push((value >>> (bits - 8)) & 0xff); bits -= 8; }
+  }
+  return Buffer.from(out);
+}
+function totpAt(secret, step) {
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', secret).update(msg).digest();
+  const o = h[h.length - 1] & 0x0f;
+  const bin = ((h[o] & 0x7f) << 24) | ((h[o + 1] & 0xff) << 16) | ((h[o + 2] & 0xff) << 8) | (h[o + 3] & 0xff);
+  return String(bin % 1000000).padStart(6, '0');
+}
+
+let lastAdminTotpStep = -1;
+async function adminLogin(password, secretRaw = env.ADMIN_TOTP_SECRET) {
+  const mk = async (extra = {}) => {
+    const body = { password, ...extra };
+    if (secretRaw) {
+      const cur = Math.floor(Date.now() / 30000);
+      if (cur <= lastAdminTotpStep) await new Promise((res) => setTimeout(res, (lastAdminTotpStep + 1) * 30000 - Date.now() + 1500));
+      lastAdminTotpStep = Math.floor(Date.now() / 30000);
+      body.code = totpAt(totpDecode(secretRaw), lastAdminTotpStep);
+    }
+    return api('/api/admin/login', { method: 'POST', body });
+  };
+  let r = await mk();
+  if (secretRaw && r.status === 401 && r.data?.needTotp) {
+    await new Promise((res) => setTimeout(res, 30000 - (Date.now() % 30000) + 1500));
+    r = await mk();
+  }
+  return r;
+}
+
 let pass = 0;
 let failed = 0;
 function check(name, cond, extra = '') {
@@ -135,7 +175,7 @@ check('topic still visible after rejected delete', (await page(`/t/${topicId}`))
 
 r = await api('/api/admin/login', { method: 'POST', body: { password: 'wrong' } });
 check('admin wrong pw 401', r.status === 401);
-r = await api('/api/admin/login', { method: 'POST', body: { password: env.ADMIN_PASSWORD } });
+r = await adminLogin(env.ADMIN_PASSWORD);
 const adminCookie = cookieFrom(r.res, 'luntan_admin');
 check('admin login 200', r.status === 200 && !!adminCookie);
 if (BASE.startsWith('https://')) {

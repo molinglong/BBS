@@ -1,3 +1,5 @@
+import { WEAK_PASSWORD_LIST } from './weakPasswords';
+
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const ZERO_WIDTH = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;
@@ -66,10 +68,48 @@ export function validateBody(input: unknown, max: number, label: string): Result
   return { ok: true, value: v };
 }
 
-export function validatePassword(input: unknown): Result<string> {
+const WEAK_SET = new Set(WEAK_PASSWORD_LIST.split('\n'));
+
+function isSequential(s: string): boolean {
+  const codes = [...s].map((c) => c.codePointAt(0) ?? 0);
+  let asc = true;
+  let desc = true;
+  for (let i = 1; i < codes.length; i++) {
+    if (codes[i] - codes[i - 1] !== 1) asc = false;
+    if (codes[i - 1] - codes[i] !== 1) desc = false;
+  }
+  return asc || desc;
+}
+
+function isRepeatedUnit(s: string): boolean {
+  for (let p = 1; p <= 4 && p < s.length; p++) {
+    if (s.length % p !== 0) continue;
+    const unit = s.slice(0, p);
+    if (unit.repeat(s.length / p) === s) return true;
+  }
+  return false;
+}
+
+export function passwordPolicyError(password: string, username?: string): string | null {
+  const lower = password.toLowerCase();
+  if (/^(.)\1+$/s.test(password)) return '密码过于简单，不能全部是相同字符';
+  if (/^[0-9]+$/.test(password)) return '密码不能是纯数字';
+  if (isSequential(lower)) return '密码过于简单，不能是连续字符';
+  if (isRepeatedUnit(lower)) return '密码过于简单，不能是重复的字符组合';
+  if (username) {
+    const u = username.trim().toLowerCase();
+    if (u.length >= 2 && lower.includes(u)) return '密码不能包含用户名';
+  }
+  if (WEAK_SET.has(lower)) return '密码太常见，请换一个更安全的密码';
+  return null;
+}
+
+export function validatePassword(input: unknown, opts?: { username?: string }): Result<string> {
   if (typeof input !== 'string') return { ok: false, error: '请输入密码' };
   if (input.length < 8) return { ok: false, error: '密码至少 8 位' };
   if (input.length > 128) return { ok: false, error: '密码最多 128 位' };
+  const policyError = passwordPolicyError(input, opts?.username);
+  if (policyError) return { ok: false, error: policyError };
   return { ok: true, value: input };
 }
 

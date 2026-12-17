@@ -1,9 +1,11 @@
 import { Pool, type QueryResultRow } from 'pg';
+import { checkAdminEnv } from '@/lib/securityBoot';
 
 const globalForDb = globalThis as unknown as { __luntanPool?: Pool };
 
 export function getPool(): Pool {
   if (!globalForDb.__luntanPool) {
+    checkAdminEnv();
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error('DATABASE_URL is not set');
     const pool = new Pool({

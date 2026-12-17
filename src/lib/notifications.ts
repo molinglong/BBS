@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { getPool } from '@/db';
+import { createMentionNotifications } from './mentions';
 
 const EXCERPT_MAX = 120;
 
@@ -34,17 +35,28 @@ export async function createReplyNotifications(
   }
 
   if (actorUserId !== null) recipients.delete(actorUserId);
-  if (recipients.size === 0) return 0;
 
-  const excerpt = [...params.body.replace(/\s+/g, ' ').trim()].slice(0, EXCERPT_MAX).join('');
-
-  for (const uid of recipients) {
-    await client.query(
-      `INSERT INTO notifications (user_id, topic_id, reply_id, actor_name, actor_user_id, excerpt)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [uid, topicId, replyId, actorName, actorUserId, excerpt]
-    );
+  if (recipients.size > 0) {
+    const excerpt = [...params.body.replace(/\s+/g, ' ').trim()].slice(0, EXCERPT_MAX).join('');
+    for (const uid of recipients) {
+      await client.query(
+        `INSERT INTO notifications (user_id, topic_id, reply_id, actor_name, actor_user_id, excerpt)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [uid, topicId, replyId, actorName, actorUserId, excerpt]
+      );
+    }
   }
+
+  // @提及通知：已收到回复通知的人不重复发；编辑/重放去重由 createMentionNotifications 处理
+  await createMentionNotifications(client, {
+    topicId,
+    replyId,
+    actorUserId,
+    actorName,
+    body: params.body,
+    excludeUserIds: recipients,
+  });
+
   return recipients.size;
 }
 

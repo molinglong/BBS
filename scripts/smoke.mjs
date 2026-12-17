@@ -69,6 +69,46 @@ async function page(p, cookie) {
   return { status: res.status, text: await res.text() };
 }
 
+
+// TOTP helpers (mirror src/lib/totp.ts) — only used when ADMIN_TOTP_SECRET is configured
+const TOTP_B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function totpDecode(input) {
+  const clean = input.toUpperCase().replace(/[\s-]/g, '').replace(/=+$/, '');
+  let bits = 0, value = 0; const out = [];
+  for (const ch of clean) {
+    value = (value << 5) | TOTP_B32.indexOf(ch); bits += 5;
+    if (bits >= 8) { out.push((value >>> (bits - 8)) & 0xff); bits -= 8; }
+  }
+  return Buffer.from(out);
+}
+function totpAt(secret, step) {
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', secret).update(msg).digest();
+  const o = h[h.length - 1] & 0x0f;
+  const bin = ((h[o] & 0x7f) << 24) | ((h[o + 1] & 0xff) << 16) | ((h[o + 2] & 0xff) << 8) | (h[o + 3] & 0xff);
+  return String(bin % 1000000).padStart(6, '0');
+}
+
+let lastAdminTotpStep = -1;
+async function adminLogin(password, secretRaw = process.env.ADMIN_TOTP_SECRET) {
+  const mk = async (extra = {}) => {
+    const body = { password, ...extra };
+    if (secretRaw) {
+      const cur = Math.floor(Date.now() / 30000);
+      if (cur <= lastAdminTotpStep) await new Promise((res) => setTimeout(res, (lastAdminTotpStep + 1) * 30000 - Date.now() + 1500));
+      lastAdminTotpStep = Math.floor(Date.now() / 30000);
+      body.code = totpAt(totpDecode(secretRaw), lastAdminTotpStep);
+    }
+    return api('/api/admin/login', { method: 'POST', body });
+  };
+  let r = await mk();
+  if (secretRaw && r.status === 401 && r.data?.needTotp) {
+    await new Promise((res) => setTimeout(res, 30000 - (Date.now() % 30000) + 1500));
+    r = await mk();
+  }
+  return r;
+}
+
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 
@@ -188,7 +228,7 @@ try {
   // 8b. admin login
   r = await api('/api/admin/login', { method: 'POST', body: { password: 'definitely-wrong' } });
   check('admin wrong password 401', r.status === 401);
-  r = await api('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD } });
+  r = await adminLogin(process.env.ADMIN_PASSWORD);
   check('admin login 200 with cookie', r.status === 200 && r.res.headers.getSetCookie().some((c) => c.startsWith('luntan_admin=')));
   const adminCookie = r.res.headers.getSetCookie()[0].split(';')[0];
   const adminPage = await page('/admin', adminCookie);
@@ -349,7 +389,7 @@ try {
   r = await api('/api/admin/lexicon', { method: 'DELETE', body: { word: customNorm }, cookie: adminCookie });
   check('remove custom word 200', r.status === 200);
   await db.query('DELETE FROM rate_limits');
-  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '自定义词测试', title: '自定义词测试帖2', body: '含有 测试脏词甲乙丙 哦' } });
+  r = await api('/api/topics', { method: 'POST', body: { categoryId: cat.id, authorName: '自定义词测试', title: '自定义词测试帖2', body: '含有 测试脏词甲乙丙 哦，第二次' } });
   check('removed custom word no longer pending', r.status === 201 && r.data?.pending === false, JSON.stringify(r.data));
   const topicF = r.data?.id;
 
@@ -571,7 +611,7 @@ try {
   await db.query('DELETE FROM users WHERE username = $1', [capRegName]);
 
   // 18d admin session revoke (logout all)
-  r = await api('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD } });
+  r = await adminLogin(process.env.ADMIN_PASSWORD);
   const adminCookie2 = r.res.headers.getSetCookie()[0].split(';')[0];
   check('second admin session created', r.status === 200 && adminCookie2 && adminCookie2 !== adminCookie);
   r = await api('/api/admin/logout', { method: 'POST', body: { all: true }, cookie: adminCookie2 });
@@ -580,7 +620,7 @@ try {
   check('old session revoked after logout-all 403', r.status === 403, JSON.stringify(r.data));
   r = await api(`/api/topics/${topicB}`, { method: 'PATCH', body: { action: 'pin' }, cookie: adminCookie2 });
   check('second session also revoked 403', r.status === 403);
-  r = await api('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD } });
+  r = await adminLogin(process.env.ADMIN_PASSWORD);
   check('re-login after logout-all works', r.status === 200 && !!r.res.headers.getSetCookie()[0]);
 
   // 19. search: title/body/author/reply, highlight, wildcard escape, pagination, box on lists

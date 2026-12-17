@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
 
   const username = validateUsername(data.username);
   if (!username.ok) return fail(400, username.error);
-  const password = validatePassword(data.password);
+  const password = validatePassword(data.password, { username: username.value });
   if (!password.ok) return fail(400, password.error);
 
   try {

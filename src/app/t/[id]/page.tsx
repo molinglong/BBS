@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { getPool } from '@/db';
 import { ADMIN_COOKIE } from '@/lib/auth';
 import { isAdminSession } from '@/lib/adminSession';
@@ -12,9 +12,11 @@ import { parseReplyOrder } from '@/lib/sort';
 import Pagination from '@/components/Pagination';
 import ReplyForm from '@/components/ReplyForm';
 import TopicActions from '@/components/TopicActions';
+import BookmarkButton from '@/components/BookmarkButton';
 import FloorReplies, { type SubReplyItem } from '@/components/FloorReplies';
 import ScrollToReplyButton from '@/components/ScrollToReplyButton';
 import AuthorAvatar from '@/components/AuthorAvatar';
+import RichText from '@/components/RichText';
 import LikeButton from '@/components/LikeButton';
 import AttachmentGallery from '@/components/AttachmentGallery';
 import { getAttachmentMap } from '@/lib/uploads';
@@ -90,7 +92,8 @@ export default async function TopicPage({
   const topic = tRes.rows[0];
 
   const cookieStore = await cookies();
-  const isAdmin = await isAdminSession(cookieStore.get(ADMIN_COOKIE)?.value);
+  const hdr = await headers();
+  const isAdmin = await isAdminSession(cookieStore.get(ADMIN_COOKIE)?.value, hdr.get('user-agent') ?? '');
   const currentUser = await getSessionUser(cookieStore.get(USER_COOKIE)?.value);
   const currentUserId = currentUser?.id ?? null;
   if (topic.is_deleted && !isAdmin) notFound();
@@ -167,6 +170,10 @@ export default async function TopicPage({
     if (row.target_type === 'topic') topicLiked = true;
     else replyLiked.add(row.target_id);
   }
+  const topicBookmarked =
+    currentUserId !== null
+      ? ((await pool.query('SELECT 1 FROM topic_bookmarks WHERE user_id = $1 AND topic_id = $2', [currentUserId, topicId])).rowCount ?? 0) > 0
+      : false;
 
   // 一次窗口函数 SQL 批量拉取本页所有主楼的前 3 条子回复与子回复总数
   const subMap = new Map<string, { items: SubReplyItem[]; total: number }>();
@@ -278,7 +285,9 @@ export default async function TopicPage({
             <span className="badge badge-op">楼主</span>
           </div>
           <div className="tb-content-col">
-            <div className="post-body">{topic.body}</div>
+            <div className="post-body">
+              <RichText text={topic.body} />
+            </div>
             {topicAtts.length > 0 && <AttachmentGallery items={topicAtts} canReport={currentUser !== null} />}
             <div className="tb-tail">
               {canReply && <ScrollToReplyButton />}
@@ -288,6 +297,11 @@ export default async function TopicPage({
                 initialLiked={topicLiked}
                 initialCount={topicLikeCount}
                 canLike={currentUser !== null}
+              />
+              <BookmarkButton
+                topicId={topicId}
+                initialBookmarked={topicBookmarked}
+                loggedIn={currentUser !== null}
               />
               <TopicActions
                 topicId={topicId}
@@ -366,7 +380,9 @@ export default async function TopicPage({
                 {isOp && <span className="badge badge-op">楼主</span>}
               </div>
               <div className="tb-content-col">
-                <div className="post-body">{r.body}</div>
+                <div className="post-body">
+                  <RichText text={r.body} />
+                </div>
                 {replyAtts.length > 0 && <AttachmentGallery items={replyAtts} canReport={currentUser !== null} />}
                 <div>
                   <FloorReplies

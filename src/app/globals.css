@@ -3181,3 +3181,46 @@ button.att-preview-status {
   align-items: center;
   gap: 8px;
 }
+
+/* Draft autosave note */
+.draft-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  border: 1px dashed #bdbdbd;
+  background: #fafafa;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Bookmark button */
+.bookmark-btn-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn.is-bookmarked {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.btn.is-bookmarked svg {
+  fill: currentColor;
+}
+
+/* @mention link */
+.mention-link {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+}
+
+.mention-link:hover {
+  text-decoration-style: solid;
+}

@@ -2,8 +2,9 @@ import { NextRequest } from 'next/server';
 import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
 import { generateEditToken, hashToken } from '@/lib/auth';
-import { userFromRequest } from '@/lib/userAuth';
+import { USER_COOKIE, isBannedSession, userFromRequest } from '@/lib/userAuth';
 import { dbRateLimit } from '@/lib/dbLimit';
+import { isRecentDuplicate } from '@/lib/dupCheck';
 import { hasSensitiveText } from '@/lib/lexicon';
 import { isIpBanned } from '@/lib/bans';
 import { isReadOnly } from '@/lib/settings';
@@ -24,6 +25,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!topicId) return fail(404, '帖子不存在');
 
   const ip = clientIp(req);
+  const user = await userFromRequest(req);
+  if (!user && (await isBannedSession(req.cookies.get(USER_COOKIE)?.value))) {
+    return fail(403, '该账号已被禁用');
+  }
   try {
     if (await isIpBanned(ip)) return fail(403, '你已被禁止发言');
     if (await isReadOnly()) return fail(403, '站点维护中，暂时关闭回复');
@@ -31,12 +36,17 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (!rlMin.ok) return fail(429, `回复太频繁，请 ${rlMin.retryAfterSec} 秒后再试`);
     const rlHr = await dbRateLimit(`reply:hr:${ip}`, 100, 60 * 60_000);
     if (!rlHr.ok) return fail(429, `回复太频繁，请 ${rlHr.retryAfterSec} 秒后再试`);
+    if (user) {
+      // Per-account quotas: switching IP does not reset the limits.
+      const uMin = await dbRateLimit(`reply:umin:${user.id}`, 15, 60_000);
+      if (!uMin.ok) return fail(429, `回复太频繁，请 ${uMin.retryAfterSec} 秒后再试`);
+      const uHr = await dbRateLimit(`reply:uhr:${user.id}`, 100, 60 * 60_000);
+      if (!uHr.ok) return fail(429, `回复太频繁，请 ${uHr.retryAfterSec} 秒后再试`);
+    }
   } catch (e) {
     console.error('[api/topics replies POST rate]', e);
     return fail(500, '服务器出错了，请稍后再试');
   }
-
-  const user = await userFromRequest(req);
 
   const data = await readJson(req);
   if (!data) return fail(400, '请求格式错误');
@@ -84,6 +94,15 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     pending = await hasSensitiveText(body.value);
   } catch (e) {
     console.error('[api/topics replies POST lexicon]', e);
+    return fail(500, '服务器出错了，请稍后再试');
+  }
+
+  try {
+    if (await isRecentDuplicate({ kind: 'reply', body: body.value, userId: user?.id ?? null, ip })) {
+      return fail(409, '内容与最近发布的重复，请勿刷屏');
+    }
+  } catch (e) {
+    console.error('[api/topics replies POST dup]', e);
     return fail(500, '服务器出错了，请稍后再试');
   }
 

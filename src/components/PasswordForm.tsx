@@ -68,7 +68,7 @@ export default function PasswordForm() {
             onChange={(e) => setNewPassword(e.target.value)}
             minLength={8}
             maxLength={128}
-            placeholder="至少 8 位"
+            placeholder="至少 8 位，不能用常见或纯数字密码"
             autoComplete="new-password"
             required
           />

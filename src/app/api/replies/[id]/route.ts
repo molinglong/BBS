@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import type { PoolClient } from 'pg';
 import { getPool } from '@/db';
 import { ok, fail, readJson, clientIp, sameOrigin } from '@/lib/http';
-import { userFromRequest } from '@/lib/userAuth';
+import { USER_COOKIE, isBannedSession, userFromRequest } from '@/lib/userAuth';
 import { dbRateLimit } from '@/lib/dbLimit';
 import { logAdminAudit } from '@/lib/audit';
 import { hasSensitiveText } from '@/lib/lexicon';
@@ -18,6 +18,7 @@ import {
 } from '@/lib/auth';
 import { validateId, validateBody } from '@/lib/validate';
 import { parseAttachmentIds, reconcileAttachments, deleteImageFile } from '@/lib/uploads';
+import { createMentionNotifications } from '@/lib/mentions';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,7 @@ type ReplyAuthRow = {
   created_at: Date;
   is_deleted: boolean;
   user_id: string | null;
+  author_name: string;
 };
 
 async function softDeleteReply(client: PoolClient, replyId: number): Promise<boolean> {
@@ -130,7 +132,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
   const ip = clientIp(req);
   const action = typeof data.action === 'string' ? data.action : null;
-  const isAdmin = await isAdminSession(req.cookies.get(ADMIN_COOKIE)?.value);
+  const isAdmin = await isAdminSession(req.cookies.get(ADMIN_COOKIE)?.value, req.headers.get('user-agent') ?? '');
 
   if (isAdmin && (action === 'delete' || action === 'approve')) {
     const client = await getPool().connect();
@@ -154,6 +156,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
 
   const user = await userFromRequest(req);
+  if (!user && (await isBannedSession(req.cookies.get(USER_COOKIE)?.value))) {
+    return fail(403, '该账号已被禁用');
+  }
   const editToken = typeof data.editToken === 'string' ? data.editToken : '';
   if (!user && !editToken) return fail(403, '没有权限');
 
@@ -165,7 +170,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (!rl.ok) return fail(429, `操作太频繁，请 ${rl.retryAfterSec} 秒后再试`);
 
     const r = await pool.query<ReplyAuthRow>(
-      'SELECT id, topic_id, edit_token_hash, created_at, is_deleted, user_id FROM replies WHERE id = $1',
+      'SELECT id, topic_id, edit_token_hash, created_at, is_deleted, user_id, author_name FROM replies WHERE id = $1',
       [replyId]
     );
     if (r.rowCount === 0 || r.rows[0].is_deleted) return fail(404, '回复不存在');
@@ -235,6 +240,15 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         'UPDATE replies SET body = $2, is_pending = $3, updated_at = now() WHERE id = $1 AND is_deleted = false',
         [replyId, body.value, pending]
       );
+    }
+    if (!pending) {
+      await createMentionNotifications(pool, {
+        topicId: Number(row.topic_id),
+        replyId,
+        actorUserId: row.user_id === null ? null : Number(row.user_id),
+        actorName: row.author_name,
+        body: body.value,
+      });
     }
     if (pending) void notify(`[luntan] 回复编辑后待审核 #${replyId}`);
     return ok({ pending });

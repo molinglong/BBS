@@ -108,6 +108,36 @@ export default async function NotificationsPage() {
         createdAtText: formatTime(row.created_at),
       };
     }
+    if (row.type === 'mention') {
+      const targetAvailable =
+        !row.topic_deleted &&
+        !row.topic_pending &&
+        (row.reply_id === null || (row.reply_is_deleted !== true && row.reply_is_pending !== true));
+      let href: string | null = null;
+      if (targetAvailable) {
+        if (row.reply_id !== null) {
+          if (row.reply_parent_id === null) {
+            const pos = row.reply_pos ?? 1;
+            const page = Math.max(1, Math.ceil(pos / REPLIES_PER_PAGE));
+            href = `/t/${row.topic_id}${page > 1 ? `?page=${page}` : ''}#reply-${row.reply_id}`;
+          } else {
+            href = `/t/${row.topic_id}#reply-${row.reply_id}`;
+          }
+        } else {
+          href = `/t/${row.topic_id}`;
+        }
+      }
+      return {
+        id: Number(row.id),
+        kind: 'mention',
+        unread: !row.is_read,
+        actorName: row.actor_name,
+        excerpt: row.excerpt,
+        topicTitle: row.topic_title ?? '',
+        href,
+        createdAtText: formatTime(row.created_at),
+      };
+    }
     let href: string | null = null;
     const available =
       !row.topic_deleted &&
@@ -152,7 +182,7 @@ export default async function NotificationsPage() {
       </div>
 
       {items.length === 0 ? (
-        <div className="empty">还没有通知。别人回复你的帖子或回复、关注你、赞了你的内容时，会在这里提醒你。</div>
+        <div className="empty">还没有通知。别人回复你的帖子或回复、提到你、关注你、赞了你的内容时，会在这里提醒你。</div>
       ) : (
         <NotificationList items={items} />
       )}
